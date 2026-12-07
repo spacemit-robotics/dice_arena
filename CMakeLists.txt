@@ -78,12 +78,17 @@ install(FILES LICENSE NOTICE runtime_assets.json DESTINATION ${CMAKE_INSTALL_DAT
 install(DIRECTORY python/spacemit_dice_arena DESTINATION python PATTERN "__pycache__" EXCLUDE)
 install(FILES tests/check_game.py tests/check_runtime.py tests/check_tts_startup.py
     DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena/tests)
-# Retire the previous app launcher on upgrades as well as fresh installations.
+# Remove the generated legacy launcher during upgrades and preserve customized copies.
+file(RELATIVE_PATH COMMAND_PREFIX_FROM_BINDIR "/${CMAKE_INSTALL_BINDIR}" "/")
+set(COMMAND_NAME dice-arena)
+set(COMMAND_MODULE spacemit_dice_arena.operator)
+configure_file(tools/legacy_command.in legacy-dice-arena @ONLY)
+file(SHA256 "${CMAKE_CURRENT_BINARY_DIR}/legacy-dice-arena" legacy_launcher_digest)
 install(CODE "
     set(legacy \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/dice-arena\")
     if(EXISTS \"\${legacy}\" AND NOT IS_SYMLINK \"\${legacy}\" AND NOT IS_DIRECTORY \"\${legacy}\")
-        file(READ \"\${legacy}\" launcher LIMIT 4096)
-        if(launcher MATCHES \"runpy[.]run_module\" AND launcher MATCHES \"spacemit_dice_arena[.]operator\")
+        file(SHA256 \"\${legacy}\" installed_launcher_digest)
+        if(installed_launcher_digest STREQUAL \"${legacy_launcher_digest}\")
             file(REMOVE \"\${legacy}\")
         endif()
     endif()
