@@ -1,7 +1,7 @@
 // Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 // SPDX-License-Identifier: Apache-2.0
-#ifndef YOLOV8_OBJDETECT_SRC_RTSP_STREAMER_H_
-#define YOLOV8_OBJDETECT_SRC_RTSP_STREAMER_H_
+#ifndef RTSP_STREAMER_H
+#define RTSP_STREAMER_H
 
 #include <atomic>
 #include <chrono>
@@ -27,7 +27,7 @@ public:
     RtspStreamer& operator=(const RtspStreamer&) = delete;
 
     bool start(const std::string& host, int port, const std::string& path, int width, int height,
-               int fps);
+                int fps);
     void publish(const cv::Mat& bgr);
     void stop();
 
@@ -63,4 +63,4 @@ private:
     std::chrono::steady_clock::time_point start_time_{};
 };
 
-#endif  // YOLOV8_OBJDETECT_SRC_RTSP_STREAMER_H_
+#endif  // RTSP_STREAMER_H

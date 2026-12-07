@@ -7,8 +7,8 @@
  * The state machine never accesses hardware. Calls on one task must be serialized.
  * Phases: home, approach, grip, lift, shake, lower, open, return_home, gesture.
  */
-#ifndef CUP_SHAKE_CUP_TASK_H_
-#define CUP_SHAKE_CUP_TASK_H_
+#ifndef CUP_TASK_H
+#define CUP_TASK_H
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -55,4 +55,4 @@ const char* cup_task_error(void* task);
 #ifdef __cplusplus
 }
 #endif
-#endif  // CUP_SHAKE_CUP_TASK_H_
+#endif  // CUP_TASK_H
