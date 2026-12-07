@@ -131,13 +131,11 @@ class AzimuthCaptureTest(unittest.TestCase):
         def camera(output, _cfg):
             shutil.copytree(cls.fixture / "rgbd", output)
 
-        with (
-            patch.object(debug, "load_config", return_value=cls.cfg),
-            patch.object(debug, "capture_rgbd", side_effect=camera),
+        with patch.object(debug, "load_config", return_value=cls.cfg), \
+            patch.object(debug, "capture_rgbd", side_effect=camera), \
             patch.object(
-                debug, "bridge", return_value=read_json(cls.fixture / "after.json")
-            ) as sdk,
-        ):
+                    debug, "bridge", return_value=read_json(cls.fixture / "after.json")
+                ) as sdk:
             debug.capture(args)
             assert [call.args[0] for call in sdk.call_args_list] == ["snapshot", "snapshot"]
         cls.session, cls.frozen_cfg = debug.verify_session(directory)

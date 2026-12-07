@@ -114,13 +114,11 @@ class PhaseTest(unittest.TestCase):
             acceleration_deg_s2=[277.8845] * 5,
             phase_delay_deg=[0] * 4,
         )
-        with (
-            patch.object(flow, "load_config", return_value={}),
-            patch.object(flow, "validate", return_value={"joint_test_config": "unused.json"}),
-            patch.object(flow, "read_json", return_value=bad),
-            patch.object(flow, "Kinematics") as kin,
-            patch.object(flow.Workflow, "bridge") as bridge,
-        ):
+        with patch.object(flow, "load_config", return_value={}), \
+            patch.object(flow, "validate", return_value={"joint_test_config": "unused.json"}), \
+            patch.object(flow, "read_json", return_value=bad), \
+            patch.object(flow, "Kinematics") as kin, \
+            patch.object(flow.Workflow, "bridge") as bridge:
             with self.assertRaisesRegex(ValueError, "phase_delay_deg"):
                 flow.Workflow(SimpleNamespace(config="unused", mode="fast"))
             kin.assert_not_called()

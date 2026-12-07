@@ -328,10 +328,8 @@ class CalibrationTests(unittest.TestCase):
             "joints_rad": [0.0] * 7,
             "source_time_s": 1.0,
         }
-        with (
-            patch("sensors.time.monotonic", side_effect=[0.0, 0.1, 0.6]),
-            patch("sensors.time.sleep"),
-        ):
+        with patch("sensors.time.monotonic", side_effect=[0.0, 0.1, 0.6]), \
+            patch("sensors.time.sleep"):
             with self.assertRaisesRegex(RuntimeError, "No new"):
                 reader.read()
 
@@ -407,16 +405,14 @@ class CalibrationTests(unittest.TestCase):
             }
             flange = pose_matrix([0.25, 0, 0, 0, 0, 0])
             fresh = {**duplicate, "T_base_flange": flange.tolist()}
-            with (
-                patch("sensors.RealSenseCamera", return_value=cam),
-                patch("sensors.ArmFeedback", return_value=arm),
+            with patch("sensors.RealSenseCamera", return_value=cam), \
+                patch("sensors.ArmFeedback", return_value=arm), \
                 patch(
-                    "calibrate.capture_sample",
-                    side_effect=[(duplicate, image, image), (fresh, image, image)],
-                ),
-                patch("builtins.input", side_effect=["", "", "q"]),
-                patch("builtins.print"),
-            ):
+                        "calibrate.capture_sample",
+                        side_effect=[(duplicate, image, image), (fresh, image, image)],
+                    ), \
+                patch("builtins.input", side_effect=["", "", "q"]), \
+                patch("builtins.print"):
                 self.assertEqual(
                     main(["collect", "--tcp", "palm", "--dataset", str(path), "--resume"]), 0
                 )
@@ -446,12 +442,10 @@ class CalibrationTests(unittest.TestCase):
                 signal.raise_signal(signal.SIGINT)
 
             cam.close.side_effect = stop_camera
-            with (
-                patch("sensors.RealSenseCamera", return_value=cam),
-                patch("sensors.ArmFeedback", return_value=arm),
-                patch("builtins.input", side_effect=KeyboardInterrupt),
-                patch("builtins.print"),
-            ):
+            with patch("sensors.RealSenseCamera", return_value=cam), \
+                patch("sensors.ArmFeedback", return_value=arm), \
+                patch("builtins.input", side_effect=KeyboardInterrupt), \
+                patch("builtins.print"):
                 self.assertEqual(
                     main(["collect", "--tcp", "palm", "--dataset", str(path), "--resume"]), 130
                 )
@@ -467,12 +461,10 @@ class CalibrationTests(unittest.TestCase):
             _, camera_info = self.make_collection_session(path)
             cam, arm = Mock(), Mock()
             cam.info = camera_info
-            with (
-                patch("sensors.RealSenseCamera", return_value=cam),
-                patch("sensors.ArmFeedback", return_value=arm),
-                patch("builtins.input", side_effect=EOFError),
-                patch("builtins.print"),
-            ):
+            with patch("sensors.RealSenseCamera", return_value=cam), \
+                patch("sensors.ArmFeedback", return_value=arm), \
+                patch("builtins.input", side_effect=EOFError), \
+                patch("builtins.print"):
                 self.assertEqual(
                     main(["collect", "--tcp", "palm", "--dataset", str(path), "--resume"]), 0
                 )
@@ -524,10 +516,8 @@ class CalibrationTests(unittest.TestCase):
                 **camera_info,
                 "camera_matrix": [[601.0, 0.0, 320.0], [0.0, 600.0, 240.0], [0.0, 0.0, 1.0]],
             }
-            with (
-                patch("sensors.RealSenseCamera", return_value=cam),
-                patch("sensors.ArmFeedback") as arm,
-            ):
+            with patch("sensors.RealSenseCamera", return_value=cam), \
+                patch("sensors.ArmFeedback") as arm:
                 with self.assertRaisesRegex(ValueError, "identity/intrinsics"):
                     main(["collect", "--tcp", "palm", "--dataset", str(path), "--resume"])
                 arm.assert_not_called()

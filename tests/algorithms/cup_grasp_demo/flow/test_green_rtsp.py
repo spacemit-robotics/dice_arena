@@ -149,10 +149,8 @@ class RtspOfflineIntegrationTests(unittest.TestCase):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
-            with (
-                patch.object(rtsp.subprocess, "Popen", return_value=process) as launch,
-                self.assertLogs(rtsp.__name__, level="WARNING") as logs,
-            ):
+            with patch.object(rtsp.subprocess, "Popen", return_value=process) as launch, \
+                self.assertLogs(rtsp.__name__, level="WARNING") as logs:
                 streamer = rtsp.RtspStreamer(
                     "127.0.0.1", port, "/preview", 2, 2, 6, restart_backoff_s=0.01
                 )

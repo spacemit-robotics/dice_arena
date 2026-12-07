@@ -38,11 +38,9 @@ class HomeStartTests(unittest.TestCase):
     def test_home_requires_real_arrival(self):
         arm = Mock()
         arm.read_joints.return_value = {"joints_rad": [0.1] * 7}
-        with (
-            patch("auto_collect.require_arm_ready"),
-            patch("auto_collect.stream_smooth_route"),
-            patch("auto_collect.move_and_watch"),
-        ):
+        with patch("auto_collect.require_arm_ready"), \
+            patch("auto_collect.stream_smooth_route"), \
+            patch("auto_collect.move_and_watch"):
             with self.assertRaisesRegex(RuntimeError, "confirm arrival"):
                 move_home(arm, [[0.1] * 7, [0.0] * 7], 4.0, 6.0)
 
@@ -92,18 +90,14 @@ class HomeStartTests(unittest.TestCase):
                 events.append("restore")
                 return {"quality_passed": True}
 
-            with (
-                patch("home_start.return_home", side_effect=home),
-                patch("reference_board.observe", side_effect=observe),
-                patch("reference_board.restore", side_effect=restore),
-            ):
+            with patch("home_start.return_home", side_effect=home), \
+                patch("reference_board.observe", side_effect=observe), \
+                patch("reference_board.restore", side_effect=restore):
                 restore_auto(rp, bp, "test", "table", root / "output")
             self.assertEqual(events, ["HOME", "observe", "restore"])
             self.assertTrue((root / "output/restored_calibration.json").exists())
-            with (
-                patch("home_start.return_home", side_effect=RuntimeError("HOME failed")),
-                patch("reference_board.observe") as capture,
-            ):
+            with patch("home_start.return_home", side_effect=RuntimeError("HOME failed")), \
+                patch("reference_board.observe") as capture:
                 with self.assertRaisesRegex(RuntimeError, "HOME failed"):
                     restore_auto(rp, bp, "test", "table", root / "failed")
                 capture.assert_not_called()
@@ -113,10 +107,8 @@ class HomeStartTests(unittest.TestCase):
                 move.assert_not_called()
 
     def test_observe_cli_remains_read_only(self):
-        with (
-            patch("reference_board.observe", return_value={"quality": {}}) as observe,
-            patch("home_start.return_home") as move,
-        ):
+        with patch("reference_board.observe", return_value={"quality": {}}) as observe, \
+            patch("home_start.return_home") as move:
             main(
                 [
                     "observe",

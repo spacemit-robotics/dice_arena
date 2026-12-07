@@ -176,10 +176,8 @@ class ReferenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             board = Path(tmp) / "board.json"
             board.write_text(json.dumps(self.board))
-            with (
-                patch("sensors.RealSenseCamera", Camera),
-                patch("sensors.CharucoDetector", Detector),
-            ):
+            with patch("sensors.RealSenseCamera", Camera), \
+                patch("sensors.CharucoDetector", Detector):
                 return observe(board, "test", "table", Path(tmp) / "out", frames)
 
     def test_occasional_missed_frame_is_skipped_not_fatal(self):

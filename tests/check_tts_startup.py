@@ -59,12 +59,10 @@ def check(game, daemon):
 
         backend = backend_factory()
         constructor = Mock(return_value=backend)
-        with (
-            patch.dict(sys.modules, onnx_tts_runtime=SimpleNamespace(OnnxTtsRuntime=constructor)),
-            patch.object(daemon.MossRuntime, "_configure_external_runtime"),
-            patch.object(daemon, "_rebind_ep_threads"),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
+        with patch.dict(sys.modules, onnx_tts_runtime=SimpleNamespace(OnnxTtsRuntime=constructor)), \
+            patch.object(daemon.MossRuntime, "_configure_external_runtime"), \
+            patch.object(daemon, "_rebind_ep_threads"), \
+            contextlib.redirect_stdout(io.StringIO()):
             runtime = make_runtime()
             assert runtime.health()["startup_phase"] == "pending"
 
@@ -145,12 +143,10 @@ def check(game, daemon):
                 if scenario == "ready"
                 else None
             )
-            with (
-                patch.object(launcher.time, "monotonic", side_effect=lambda: clock[0]),
-                patch.object(launcher.time, "sleep", side_effect=sleep),
-                patch.object(launcher, "_health") as health,
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
+            with patch.object(launcher.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(launcher.time, "sleep", side_effect=sleep), \
+                patch.object(launcher, "_health") as health, \
+                contextlib.redirect_stdout(io.StringIO()):
                 if responses:
                     health.side_effect = responses
                 elif scenario == "interrupt":
@@ -182,14 +178,12 @@ def check(game, daemon):
             root=root, model_dir=root, reference_audio=reference, base_url="http://127.0.0.1:18082"
         )
         pid_file.write_text("123\n", encoding="utf-8")
-        with (
-            patch.object(launcher, "load_settings", return_value=settings),
-            patch.object(launcher, "_paths", return_value=(pid_file, log_file)),
-            patch.object(launcher, "_is_expected", return_value=True),
-            patch.object(launcher, "_discover", return_value=[]),
-            patch.object(launcher, "_health", return_value={"ready": True}),
-            patch.object(launcher.subprocess, "Popen") as spawn,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
+        with patch.object(launcher, "load_settings", return_value=settings), \
+            patch.object(launcher, "_paths", return_value=(pid_file, log_file)), \
+            patch.object(launcher, "_is_expected", return_value=True), \
+            patch.object(launcher, "_discover", return_value=[]), \
+            patch.object(launcher, "_health", return_value={"ready": True}), \
+            patch.object(launcher.subprocess, "Popen") as spawn, \
+            contextlib.redirect_stdout(io.StringIO()):
             assert launcher.start() == 0
             spawn.assert_not_called()

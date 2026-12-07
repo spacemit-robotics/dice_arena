@@ -120,14 +120,12 @@ class ModelGeometryTest(unittest.TestCase):
         cls.assert_inference = (cls.instances, cls.provenance)
 
     def test_no_detection_does_not_use_geometric_fallback(self):
-        with (
-            tempfile.TemporaryDirectory() as temp,
-            patch.object(vision, "infer", return_value=([], self.provenance)),
+        with tempfile.TemporaryDirectory() as temp, \
+            patch.object(vision, "infer", return_value=([], self.provenance)), \
             patch(
-                "cup_grasp_demo.flow.cup_selection.depth_candidates",
-                side_effect=AssertionError("No automatic fallback"),
-            ),
-        ):
+                    "cup_grasp_demo.flow.cup_selection.depth_candidates",
+                    side_effect=AssertionError("No automatic fallback"),
+                ):
             path = Path(temp)
             with self.assertRaisesRegex(ValueError, "没有候选"):
                 select_cup(self.depth, self.image, self.meta, self.cfg, path)

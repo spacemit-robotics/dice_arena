@@ -51,12 +51,10 @@ class PreviewTests(unittest.TestCase):
                 return "q"
 
             ui.read_command.side_effect = preview_frame
-            with (
-                patch("sensors.RealSenseCamera", return_value=camera),
-                patch("sensors.ArmFeedback", return_value=arm),
-                patch("preview.CollectionPreview", return_value=ui),
-                patch("builtins.print"),
-            ):
+            with patch("sensors.RealSenseCamera", return_value=camera), \
+                patch("sensors.ArmFeedback", return_value=arm), \
+                patch("preview.CollectionPreview", return_value=ui), \
+                patch("builtins.print"):
                 self.assertEqual(main(["collect", "--preview", "--dataset", str(path)]), 0)
             trace = [
                 json.loads(line)
@@ -100,18 +98,16 @@ class PreviewTests(unittest.TestCase):
             cam, arm, ui = Mock(), Mock(), Mock()
             cam.info = camera_info
             ui.read_command.side_effect = ["", "", "q"]
-            with (
-                patch("sensors.RealSenseCamera", return_value=cam),
-                patch("sensors.ArmFeedback", return_value=arm),
-                patch("preview.CollectionPreview", return_value=ui),
-                patch("cv2.imread", return_value=image),
+            with patch("sensors.RealSenseCamera", return_value=cam), \
+                patch("sensors.ArmFeedback", return_value=arm), \
+                patch("preview.CollectionPreview", return_value=ui), \
+                patch("cv2.imread", return_value=image), \
                 patch(
-                    "calibrate.capture_sample",
-                    side_effect=[(sample, image, image), (fresh, image, image)],
-                ),
-                patch("builtins.input") as terminal_input,
-                patch("builtins.print"),
-            ):
+                        "calibrate.capture_sample",
+                        side_effect=[(sample, image, image), (fresh, image, image)],
+                    ), \
+                patch("builtins.input") as terminal_input, \
+                patch("builtins.print"):
                 self.assertEqual(
                     main(["collect", "--resume", "--preview", "--dataset", str(path)]), 0
                 )
@@ -127,23 +123,19 @@ class PreviewTests(unittest.TestCase):
             arm.close.assert_called_once()
 
     def test_missing_x11_fails_before_camera_and_arm_open(self):
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            patch.dict(os.environ, {}, clear=True),
-            patch("sensors.RealSenseCamera") as camera,
-            patch("sensors.ArmFeedback") as arm,
-        ):
+        with tempfile.TemporaryDirectory() as tmp, \
+            patch.dict(os.environ, {}, clear=True), \
+            patch("sensors.RealSenseCamera") as camera, \
+            patch("sensors.ArmFeedback") as arm:
             with self.assertRaisesRegex(RuntimeError, "ssh -X"):
                 main(["collect", "--preview", "--dataset", str(Path(tmp) / "new")])
             camera.assert_not_called()
             arm.assert_not_called()
 
     def make_ui(self):
-        with (
-            patch.dict(os.environ, {"DISPLAY": ":test"}),
-            patch("cv2.namedWindow"),
-            patch("cv2.resizeWindow"),
-        ):
+        with patch.dict(os.environ, {"DISPLAY": ":test"}), \
+            patch("cv2.namedWindow"), \
+            patch("cv2.resizeWindow"):
             return CollectionPreview()
 
     def test_enter_can_attempt_capture_when_live_detection_fails(self):
@@ -153,11 +145,9 @@ class PreviewTests(unittest.TestCase):
         camera.capture.return_value = frame
         detector.detect.side_effect = ValueError("Too few ChArUco corners")
         detector.roi = [0, 0, 440, 480]
-        with (
-            patch("cv2.getWindowProperty", return_value=1),
-            patch("cv2.imshow") as show,
-            patch("cv2.waitKey", side_effect=[13, -1]),
-        ):
+        with patch("cv2.getWindowProperty", return_value=1), \
+            patch("cv2.imshow") as show, \
+            patch("cv2.waitKey", side_effect=[13, -1]):
             self.assertEqual(ui.read_command(camera, detector, 3), "")
         self.assertEqual(show.call_count, 2)
         self.assertEqual(show.call_args.args[1].shape, (640, 1280, 3))
@@ -182,12 +172,10 @@ class PreviewTests(unittest.TestCase):
             camera, arm, ui = Mock(), Mock(), Mock()
             camera.info = {"serial": "mock-camera"}
             ui.read_command.side_effect = RuntimeError("Display disconnected")
-            with (
-                patch("sensors.RealSenseCamera", return_value=camera),
-                patch("sensors.ArmFeedback", return_value=arm),
-                patch("preview.CollectionPreview", return_value=ui),
-                patch("builtins.print"),
-            ):
+            with patch("sensors.RealSenseCamera", return_value=camera), \
+                patch("sensors.ArmFeedback", return_value=arm), \
+                patch("preview.CollectionPreview", return_value=ui), \
+                patch("builtins.print"):
                 with self.assertRaisesRegex(RuntimeError, "Display disconnected"):
                     main(["collect", "--preview", "--dataset", str(Path(tmp) / "new")])
             ui.close.assert_called_once()
