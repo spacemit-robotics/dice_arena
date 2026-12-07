@@ -104,6 +104,16 @@ class Device:
     def state(self):
         return self.client.state()
 
+    def select_position_control(self):
+        if self.state()["position_mode"]:
+            return
+        self._command(
+            lambda cancelled: self.client.select_arm_position_control(
+                timeout=4, is_cancelled=cancelled
+            ),
+            "切换 CAN 位置控制",
+        )
+
     def flange(self, joints_rad):
         # Measured joints may sit just past the URDF limits (the controller allows them).
         return np.asarray(

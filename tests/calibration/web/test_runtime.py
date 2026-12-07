@@ -288,6 +288,10 @@ def test_board_validation_at_capture_not_startup(tmp_path, monkeypatch, action, 
     # to enter control mode; the existing controller readiness checks still run.
     auto_collect.ensure_can_control(arm)
     ready.assert_called_once_with(arm)
+    if action == "auto":
+        arm.select_position_control.assert_called()
+    else:
+        arm.select_position_control.assert_not_called()
     pending.assert_called_once_with()
     detector.assert_not_called()
     capture.assert_not_called()
@@ -318,6 +322,13 @@ def test_board_validation_at_capture_not_startup(tmp_path, monkeypatch, action, 
     assert ready.call_count == 2
     pending.assert_called_once_with()
     detector.assert_not_called()
+
+    if action == "auto":
+        ready.reset_mock()
+        arm.select_position_control.side_effect = RuntimeError("CAN handoff not confirmed")
+        with pytest.raises(RuntimeError, match="CAN handoff not confirmed"):
+            auto_collect.ensure_can_control(arm)
+        ready.assert_not_called()
 
 
 def test_web_auto_returns_home_only_after_successful_solve(tmp_path, monkeypatch):
