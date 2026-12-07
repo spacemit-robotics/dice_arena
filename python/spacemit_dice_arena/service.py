@@ -12,6 +12,8 @@ import signal
 import subprocess
 import sys
 
+STARTUP_PROBE_SECONDS = 0.5
+
 
 def _process_stamp(pid):
     try:
@@ -81,7 +83,8 @@ def _report(args, record, log, running, *, health=None, changed=False):
         vision = "骰子识别就绪" if health.get("yolo_ready") else "骰子识别未就绪"
         print(f"{round_status} · {speech} · {vision}")
     elif changed:
-        print("已在后台启动游戏。请稍后运行 bash dice_arena_service.sh status 查看是否就绪。")
+        print("正在后台启动游戏。请用 bash dice_arena_service.sh status 查看状态。")
+        print("网页长时间未就绪时，请查看下方日志。")
     else:
         print("游戏进程正在运行，网页尚未就绪。")
     print(f"网页端口：{record['port']}")
@@ -138,7 +141,13 @@ def _start(context, args, path, log, boot):
     except OSError:
         process.terminate()
         raise
-    _report(args, record, log, True, changed=True)
+    try:
+        exit_code = process.wait(timeout=STARTUP_PROBE_SECONDS)
+    except subprocess.TimeoutExpired:
+        _report(args, record, log, True, changed=True)
+        return
+    path.unlink()
+    raise RuntimeError(f"游戏启动失败，退出码 {exit_code}。请查看日志：{log}")
 
 
 def _stop(record, boot, log):
@@ -149,6 +158,7 @@ def _stop(record, boot, log):
     try:
         if not _running(record, boot):
             return
+        # The active-round check must finish before SIGTERM can reach the service.
         health = _health(record, stopping=True)
         if health and health.get("active_round") is not None:
             raise RuntimeError("游戏仍在进行。请在本局结束、机械臂停稳后再停止服务。")

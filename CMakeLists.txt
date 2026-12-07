@@ -102,6 +102,8 @@ if(BUILD_TESTING)
     add_test(NAME dice_arena_resources
         COMMAND ${Python3_EXECUTABLE} -m unittest discover
         -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p "test_*assets.py")
+    add_test(NAME dice_arena_service
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service.py)
     add_test(NAME dice_arena_cup_contract
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cup.py)
     set_tests_properties(dice_arena_cup_contract PROPERTIES TIMEOUT 30)
