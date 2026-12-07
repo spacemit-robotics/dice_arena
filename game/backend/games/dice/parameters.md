@@ -13,7 +13,7 @@ cd application/native/dice_arena
 mm
 ```
 
-- 服务按修改时间自动重载安装后的 manifest，无需重启 `dice-arena serve`。
+- 服务按修改时间自动重载安装后的 manifest，无需重启 `bash dice_arena_service.sh run`。
 - 状态机、台词和触发词在新建回合时生效；进行中的回合（含「再来一局」）沿用创建时的配置，返回游戏列表后重新进入即使用新配置。
 - `vision_profile` 在下一次裁决时读取。
 - 校验失败的 manifest 不替换已加载的配置，服务输出 `[games] skip ...` 和 `[games] reload skipped ...`；服务启动时 manifest 无效则不加载该游戏。

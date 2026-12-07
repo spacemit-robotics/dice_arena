@@ -115,6 +115,7 @@ import sys, time
 from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
+from calibration.web.common import write
 sys.path.insert(0, str(Path.cwd()/'calibration'))
 import sensors
 class Camera:
@@ -122,6 +123,7 @@ class Camera:
         self.camera_matrix=np.array([[100.,0,32],[0,100.,24],[0,0,1.]])
         self.dist_coeffs=np.zeros(5)
         self.info={'serial':'fake','width':64,'height':48}
+        write(Path(sys.argv[1]) / "heartbeat.json", {"monotonic": time.monotonic()})
     def capture(self):
         time.sleep(.03)
         return np.zeros((48,64,3),np.uint8)
@@ -166,6 +168,9 @@ def make_job(tmp_path, action):
 
 def test_real_worker_heartbeat_loss_cleans_up_and_verifies_stop(tmp_path):
     job, _ = make_job(tmp_path, "inspect")
+    worker_timeout = 15
+    # Let startup finish before the fake camera starts the heartbeat timeout.
+    write(job / "heartbeat.json", {"monotonic": time.monotonic() + worker_timeout})
     env = dict(os.environ, PYTHONPATH=str(CODE), OPENBLAS_NUM_THREADS="1")
     result = subprocess.run(
         [sys.executable, "-c", FAKE_DEVICES, str(job)],
@@ -173,7 +178,7 @@ def test_real_worker_heartbeat_loss_cleans_up_and_verifies_stop(tmp_path):
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        timeout=15,
+        timeout=worker_timeout,
     )
     assert result.returncode == 0, result.stdout.decode()
     assert read(job / "outcome.json")["status"] == "cancelled", result.stdout.decode()
@@ -288,6 +293,10 @@ def test_board_validation_at_capture_not_startup(tmp_path, monkeypatch, action, 
     # to enter control mode; the existing controller readiness checks still run.
     auto_collect.ensure_can_control(arm)
     ready.assert_called_once_with(arm)
+    if action == "auto":
+        arm.select_position_control.assert_called()
+    else:
+        arm.select_position_control.assert_not_called()
     pending.assert_called_once_with()
     detector.assert_not_called()
     capture.assert_not_called()
@@ -318,6 +327,13 @@ def test_board_validation_at_capture_not_startup(tmp_path, monkeypatch, action, 
     assert ready.call_count == 2
     pending.assert_called_once_with()
     detector.assert_not_called()
+
+    if action == "auto":
+        ready.reset_mock()
+        arm.select_position_control.side_effect = RuntimeError("CAN handoff not confirmed")
+        with pytest.raises(RuntimeError, match="CAN handoff not confirmed"):
+            auto_collect.ensure_can_control(arm)
+        ready.assert_not_called()
 
 
 def test_web_auto_returns_home_only_after_successful_solve(tmp_path, monkeypatch):

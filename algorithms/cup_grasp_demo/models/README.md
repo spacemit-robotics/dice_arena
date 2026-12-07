@@ -9,4 +9,4 @@
 - **类别**：`cap=0`、`ground=1`。
 
 推理后端、置信度和几何质量检查由 `configs/green_cup.json` 配置。
-更换模型后，须重新启动 `dice-arena cycle` 或 `dice-arena serve`，并在现场验证杯沿定位和抓取。
+更换模型后，须重新启动 `bash cup_shake.sh cycle` 或 `bash dice_arena_service.sh run`，并在现场验证杯沿定位和抓取。

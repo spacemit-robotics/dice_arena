@@ -86,10 +86,8 @@ class CupSelectionTest(unittest.TestCase):
 
     def test_no_candidate_or_plane_failure_saves_diagnostics(self):
         for effect in ("empty", "bad_plane"):
-            with (
-                tempfile.TemporaryDirectory() as temp,
-                patch("cup_grasp_demo.flow.cup_selection.depth_candidates") as detect,
-            ):
+            with tempfile.TemporaryDirectory() as temp, \
+                patch("cup_grasp_demo.flow.cup_selection.depth_candidates") as detect:
                 if effect == "empty":
                     detect.return_value = ([], [])
                 else:

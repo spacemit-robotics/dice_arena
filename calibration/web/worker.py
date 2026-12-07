@@ -349,6 +349,8 @@ def install_adapters(job, request, config, on_motion_ready=None):
 
     def guarded_ready(arm):
         nonlocal motion_armed
+        if request["action"] in MOTION:
+            arm.select_position_control()
         original_ready(arm)
         if not motion_armed and on_motion_ready is not None:
             on_motion_ready()

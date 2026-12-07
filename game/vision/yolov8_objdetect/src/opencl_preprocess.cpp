@@ -73,7 +73,7 @@ LetterboxGeometry calculate_geometry(int src_width, int src_height, int dst_widt
         throw std::runtime_error("invalid preprocess dimensions");
     }
     const float scale = std::max(src_width / static_cast<float>(dst_width),
-                                 src_height / static_cast<float>(dst_height));
+                                src_height / static_cast<float>(dst_height));
     const int resized_width = even_at_least_two(static_cast<int>(std::lround(src_width / scale)));
     const int resized_height = even_at_least_two(static_cast<int>(std::lround(src_height / scale)));
     if (resized_width > dst_width || resized_height > dst_height) {
@@ -136,7 +136,7 @@ struct OpenClPreprocessor::Impl {
         check(clGetPlatformInfo(id, param, 0, nullptr, &size), "clGetPlatformInfo size");
         std::string result(size, '\0');
         check(clGetPlatformInfo(id, param, result.size(), result.data(), nullptr),
-              "clGetPlatformInfo");
+                "clGetPlatformInfo");
         if (!result.empty() && result.back() == '\0') result.pop_back();
         return result;
     }
@@ -182,8 +182,8 @@ struct OpenClPreprocessor::Impl {
                 platform = candidate;
                 std::vector<cl_device_id> devices(device_count);
                 check(clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, device_count, devices.data(),
-                                     nullptr),
-                      "clGetDeviceIDs GPU");
+                                    nullptr),
+                        "clGetDeviceIDs GPU");
                 device = devices.front();
                 break;
             }
@@ -192,9 +192,9 @@ struct OpenClPreprocessor::Impl {
 
         char name[256] = {};
         check(clGetDeviceInfo(device, CL_DEVICE_NAME, sizeof(name), name, nullptr),
-              "clGetDeviceInfo name");
+                "clGetDeviceInfo name");
         std::cout << "OpenCL GPU: " << name
-                  << " (platform: " << info_string(platform, CL_PLATFORM_NAME) << ")\n";
+                    << " (platform: " << info_string(platform, CL_PLATFORM_NAME) << ")\n";
 
         cl_int error = CL_SUCCESS;
         context = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &error);
@@ -211,7 +211,7 @@ struct OpenClPreprocessor::Impl {
             clGetProgramBuildInfo(program, device, CL_PROGRAM_BUILD_LOG, 0, nullptr, &log_size);
             std::string log(log_size, '\0');
             clGetProgramBuildInfo(program, device, CL_PROGRAM_BUILD_LOG, log.size(), log.data(),
-                                  nullptr);
+                                    nullptr);
             throw std::runtime_error("clBuildProgram: " + std::to_string(error) + "\n" + log);
         }
         kernel = clCreateKernel(program, "yuv420_to_yolo", &error);
@@ -329,10 +329,10 @@ OpenClPreprocessor::Result OpenClPreprocessor::preprocess(const cv::Mat& nv12) {
                                         impl_->y_host.data(), 0, nullptr, nullptr);
     Impl::check(error, "clEnqueueWriteBuffer Y");
     error = clEnqueueWriteBuffer(impl_->queue, impl_->u_buffer, CL_FALSE, 0, impl_->uv_size,
-                                 impl_->u_host.data(), 0, nullptr, nullptr);
+                                impl_->u_host.data(), 0, nullptr, nullptr);
     Impl::check(error, "clEnqueueWriteBuffer U");
     error = clEnqueueWriteBuffer(impl_->queue, impl_->v_buffer, CL_FALSE, 0, impl_->uv_size,
-                                 impl_->v_host.data(), 0, nullptr, nullptr);
+                                impl_->v_host.data(), 0, nullptr, nullptr);
     Impl::check(error, "clEnqueueWriteBuffer V");
 
     auto set_arg = [&](cl_uint index, size_t size, const void* value, const char* what) {
@@ -357,11 +357,11 @@ OpenClPreprocessor::Result OpenClPreprocessor::preprocess(const cv::Mat& nv12) {
 
     const size_t global[] = {static_cast<size_t>(impl_->out_w), static_cast<size_t>(impl_->out_h)};
     Impl::check(clEnqueueNDRangeKernel(impl_->queue, impl_->kernel, 2, nullptr, global, nullptr, 0,
-                                       nullptr, nullptr),
+                                        nullptr, nullptr),
                 "clEnqueueNDRangeKernel");
 
     auto output = std::make_shared<std::vector<float>>(static_cast<size_t>(3) * impl_->out_w *
-                                                       impl_->out_h);
+                                                        impl_->out_h);
     // A blocking read waits for all earlier commands in this in-order queue;
     // an extra clFinish here only adds synchronization overhead.
     Impl::check(clEnqueueReadBuffer(impl_->queue, impl_->output_buffer, CL_TRUE, 0,

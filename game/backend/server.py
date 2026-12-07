@@ -1982,6 +1982,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "backend": "k3-local-component-bridge",
+                    "service_pid": os.getppid(),
                     "components": component_items,
                     "adjudicator_provider": adjudicator_id,
                     "adjudicator": adjudicator_health,
@@ -1998,7 +1999,7 @@ class Handler(BaseHTTPRequestHandler):
                     "tts_remote_provider": remote_id,
                     "tts_remote": {**remote_health, "configured": bool(remote_id)},
                     "board_input": _board_input_status(),
-                    # The running round, for `dice-arena events ROUND_ID`; null between rounds.
+                    # The running round for event stream clients, null between rounds.
                     "active_round": _active_round_summary(),
                     "shared_audio": _SHARED_AUDIO.health()
                     if _SHARED_AUDIO

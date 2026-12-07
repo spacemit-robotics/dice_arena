@@ -170,11 +170,9 @@ class WorkflowTests(unittest.TestCase):
         self.cfg["result"] = str(result)
         self.write()
         w = workflow.Workflow(self.path)
-        with (
-            patch("workflow.require_idle"),
-            patch.object(workflow, "CODE", self.root),
-            patch.object(w, "call") as call,
-        ):
+        with patch("workflow.require_idle"), \
+            patch.object(workflow, "CODE", self.root), \
+            patch.object(w, "call") as call:
             with self.assertRaisesRegex(ValueError, "桌面登记工具不存在"):
                 w.run("apply")
             call.assert_not_called()
@@ -208,12 +206,10 @@ class WorkflowTests(unittest.TestCase):
         self.cfg.update(result=str(result), pipeline_config=str(site / "green_cup.json"))
         self.write()
         w = workflow.Workflow(self.path)
-        with (
-            patch("workflow.require_idle"),
-            patch.object(workflow, "SOURCE", source),
-            patch.object(workflow, "SITE", site),
-            patch.object(w, "call") as call,
-        ):
+        with patch("workflow.require_idle"), \
+            patch.object(workflow, "SOURCE", source), \
+            patch.object(workflow, "SITE", site), \
+            patch.object(w, "call") as call:
             w.run("apply")
         created = json.loads((site / "green_cup.json").read_text())
         self.assertEqual(created["calibration"], str(site / "calibration/handeye_result.json"))

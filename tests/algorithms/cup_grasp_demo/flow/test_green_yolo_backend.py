@@ -47,10 +47,8 @@ class BackendTests(unittest.TestCase):
 
     def test_no_silent_cpu_fallback(self):
         ort = self.fake_ort(["CPUExecutionProvider"])
-        with (
-            patch.object(y.importlib, "import_module", return_value=ort),
-            self.assertRaises(RuntimeError),
-        ):
+        with patch.object(y.importlib, "import_module", return_value=ort), \
+            self.assertRaises(RuntimeError):
             y.session("model", "sha", "package", 2, "spacemit", (8, 9))
 
     def test_bad_options(self):

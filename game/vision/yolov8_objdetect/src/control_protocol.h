@@ -1,7 +1,7 @@
 // Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 // SPDX-License-Identifier: Apache-2.0
-#ifndef YOLOV8_OBJDETECT_SRC_CONTROL_PROTOCOL_H_
-#define YOLOV8_OBJDETECT_SRC_CONTROL_PROTOCOL_H_
+#ifndef CONTROL_PROTOCOL_H
+#define CONTROL_PROTOCOL_H
 
 #include <poll.h>
 #include <unistd.h>
@@ -68,4 +68,4 @@ private:
 
 }  // namespace vision_control
 
-#endif  // YOLOV8_OBJDETECT_SRC_CONTROL_PROTOCOL_H_
+#endif  // CONTROL_PROTOCOL_H

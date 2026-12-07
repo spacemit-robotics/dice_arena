@@ -45,8 +45,8 @@ bool vpu_m2m_device_available() {
         ::close(fd);
         if (!queried) continue;
         const std::uint32_t caps = (capability.capabilities & V4L2_CAP_DEVICE_CAPS)
-                                           ? capability.device_caps
-                                           : capability.capabilities;
+                                            ? capability.device_caps
+                                            : capability.capabilities;
         if (caps & (V4L2_CAP_VIDEO_M2M | V4L2_CAP_VIDEO_M2M_MPLANE)) return true;
     }
     return false;
@@ -77,7 +77,7 @@ RtspStreamer::~RtspStreamer() {
 }
 
 bool RtspStreamer::start(const std::string& host, int port, const std::string& path, int width,
-                         int height, int fps) {
+                        int height, int fps) {
     stop();
     if (port < 1 || port > 65535 || width <= 0 || height <= 0 || fps <= 0) {
         std::cerr << "[RTSP] invalid destination port, dimensions, or FPS\n";
@@ -103,11 +103,11 @@ bool RtspStreamer::start(const std::string& host, int port, const std::string& p
         hardware = false;
     } else if (!hardware) {
         std::cerr << "[Encoder] Hardware encoder unavailable (no V4L2 M2M device); "
-                     "using software encoder x264enc\n";
+                    "using software encoder x264enc\n";
     }
     if (hardware && !initialize_pipeline(true)) {
         std::cerr << "[Encoder] Hardware encoder spacemith264enc failed; "
-                     "falling back to software encoder x264enc\n";
+                    "falling back to software encoder x264enc\n";
         hardware = false;
     }
     if (!hardware && !initialize_pipeline(false)) return false;
@@ -117,8 +117,8 @@ bool RtspStreamer::start(const std::string& host, int port, const std::string& p
     start_time_ = std::chrono::steady_clock::now();
     encoder_thread_ = std::thread(&RtspStreamer::encoder_loop, this);
     std::cerr << "[RTSP] publishing H.264 (encoder="
-              << (hardware_encoder_ ? "spacemith264enc VPU" : "x264enc software") << ") to "
-              << url() << " (RTSP client sink; MediaMTX/server must be listening)\n";
+                << (hardware_encoder_ ? "spacemith264enc VPU" : "x264enc software") << ") to "
+                << url() << " (RTSP client sink; MediaMTX/server must be listening)\n";
     return true;
 }
 
@@ -155,7 +155,7 @@ bool RtspStreamer::initialize_pipeline(bool use_hardware_encoder) {
     pipeline_ = gst_parse_launch(description.str().c_str(), &parse_error);
     if (!pipeline_) {
         std::cerr << "[RTSP] pipeline creation failed: " << gst_error_text(parse_error) << "\n"
-                  << "[RTSP] make sure the GStreamer rtspclientsink plugin is installed\n";
+                    << "[RTSP] make sure the GStreamer rtspclientsink plugin is installed\n";
         return false;
     }
 
@@ -252,11 +252,11 @@ void RtspStreamer::check_bus() {
         if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_ERROR) {
             gst_message_parse_error(message, &error, &debug);
             std::cerr << "[RTSP] GStreamer error: "
-                      << (error && error->message ? error->message : "unknown") << "\n";
+                        << (error && error->message ? error->message : "unknown") << "\n";
         } else {
             gst_message_parse_warning(message, &error, &debug);
             std::cerr << "[RTSP] GStreamer warning: "
-                      << (error && error->message ? error->message : "unknown") << "\n";
+                        << (error && error->message ? error->message : "unknown") << "\n";
         }
         if (error) g_error_free(error);
         if (debug) g_free(debug);

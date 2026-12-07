@@ -54,25 +54,25 @@ bool findV4l2M2mDecoder(std::string& description) {
             continue;
         }
         const std::uint32_t caps = (capability.capabilities & V4L2_CAP_DEVICE_CAPS)
-                                           ? capability.device_caps
-                                           : capability.capabilities;
+                                            ? capability.device_caps
+                                            : capability.capabilities;
         const bool multiplanar = (caps & V4L2_CAP_VIDEO_M2M_MPLANE) != 0;
         const bool single_planar = (caps & V4L2_CAP_VIDEO_M2M) != 0;
         const bool decodes_jpeg_to_nv12 =
                 (multiplanar &&
-                 supportsPixelFormat(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE,
-                                     {V4L2_PIX_FMT_JPEG, V4L2_PIX_FMT_MJPEG}) &&
-                 supportsPixelFormat(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE,
-                                     {V4L2_PIX_FMT_NV12, V4L2_PIX_FMT_NV12M})) ||
+                supportsPixelFormat(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE,
+                                    {V4L2_PIX_FMT_JPEG, V4L2_PIX_FMT_MJPEG}) &&
+                supportsPixelFormat(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE,
+                                    {V4L2_PIX_FMT_NV12, V4L2_PIX_FMT_NV12M})) ||
                 (single_planar &&
-                 supportsPixelFormat(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT,
-                                     {V4L2_PIX_FMT_JPEG, V4L2_PIX_FMT_MJPEG}) &&
-                 supportsPixelFormat(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, {V4L2_PIX_FMT_NV12}));
+                supportsPixelFormat(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT,
+                                    {V4L2_PIX_FMT_JPEG, V4L2_PIX_FMT_MJPEG}) &&
+                supportsPixelFormat(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, {V4L2_PIX_FMT_NV12}));
         ::close(fd);
         if (!decodes_jpeg_to_nv12) continue;
         std::ostringstream stream;
         stream << node << " driver=" << reinterpret_cast<const char*>(capability.driver)
-               << " card=" << reinterpret_cast<const char*>(capability.card);
+                << " card=" << reinterpret_cast<const char*>(capability.card);
         description = stream.str();
         return true;
     }
@@ -110,12 +110,12 @@ GstreamerMjpegCamera::~GstreamerMjpegCamera() {
 }
 
 bool GstreamerMjpegCamera::setControl(const std::string& device, unsigned id, int value,
-                                      const char* name) {
+                                        const char* name) {
     if (value < 0) return true;
     const int fd = ::open(device.c_str(), O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         std::cerr << "Cannot open " << device << " for " << name << ": " << std::strerror(errno)
-                  << "\n";
+                    << "\n";
         return false;
     }
     v4l2_control ctl{};
@@ -124,7 +124,7 @@ bool GstreamerMjpegCamera::setControl(const std::string& device, unsigned id, in
     const bool ok = xioctl(fd, VIDIOC_S_CTRL, &ctl) == 0;
     if (!ok)
         std::cerr << "Optional " << name << "=" << value << " failed: " << std::strerror(errno)
-                  << "\n";
+                    << "\n";
     ::close(fd);
     return ok;
 }
@@ -254,12 +254,12 @@ bool GstreamerMjpegCamera::pullFrame(GstreamerFrame& frame, int timeout_ms, std:
         owner->video_frame = mapped;
         owner->mapped = true;
         frame.nv12 = cv::Mat(height_ * 3 / 2, width_, CV_8UC1, const_cast<guint8*>(y),
-                             static_cast<size_t>(y_stride));
+                            static_cast<size_t>(y_stride));
         frame.owner = std::move(owner);
         frame.zero_copy = true;
         if (!zero_copy_reported_) {
             std::cerr << "[Camera] NV12 path: zero-copy GstBuffer -> OpenCV Mat header "
-                         "(owner retained until consumers release the frame)\n";
+                        "(owner retained until consumers release the frame)\n";
             zero_copy_reported_ = true;
         }
         return true;
@@ -277,7 +277,7 @@ bool GstreamerMjpegCamera::pullFrame(GstreamerFrame& frame, int timeout_ms, std:
     gst_sample_unref(sample);
     if (!copy_reported_) {
         std::cerr << "[Camera] NV12 path: safe copy fallback because GstBuffer planes "
-                     "are not one compatible OpenCV view\n";
+                    "are not one compatible OpenCV view\n";
         copy_reported_ = true;
     }
     return true;
@@ -287,7 +287,7 @@ bool GstreamerMjpegCamera::switchToSoftware() {
     if (!hardware_decoder_ || runtime_fallback_attempted_) return false;
     runtime_fallback_attempted_ = true;
     std::cerr << "[Decoder] Hardware decoder runtime failure; falling back to software decoder "
-                 "jpegdec\n";
+                "jpegdec\n";
     const int fps = negotiated_fps_ > 0 ? negotiated_fps_ : requested_fps_;
     destroyPipeline(true);
     std::string error;
@@ -298,7 +298,7 @@ bool GstreamerMjpegCamera::switchToSoftware() {
     GstreamerFrame first;
     if (!pullFrame(first, 3000, error)) {
         std::cerr << "[Decoder] Software decoder fallback produced no valid frame: " << error
-                  << "\n";
+                    << "\n";
         destroyPipeline(true);
         return false;
     }
@@ -333,17 +333,17 @@ bool GstreamerMjpegCamera::open(int camera_index, const std::string& device, int
         std::cerr << "[Decoder] Software decoder forced by SPACEMIT_FORCE_SOFTWARE_DECODER\n";
     } else if (hardware_available) {
         std::cerr << "[Decoder] Hardware decoder candidate detected: " << m2m_description
-                  << "; trying spacemitdec\n";
+                    << "; trying spacemitdec\n";
     } else {
         std::cerr << "[Decoder] Hardware decoder unavailable; will use software decoder jpegdec + "
-                     "videoconvert\n";
+                    "videoconvert\n";
     }
 
     const bool c920_720p25 = width_ == 1280 && height_ == 720 && requested_fps_ == 25;
     if (c920_720p25)
         std::cerr << "Camera mode 1280x720@25 maps to advertised 24 FPS; trying 24 FPS directly\n";
     const int candidates[] = {c920_720p25 ? 24 : requested_fps_,
-                              (!c920_720p25 && requested_fps_ == 25) ? 24 : 0};
+                                (!c920_720p25 && requested_fps_ == 25) ? 24 : 0};
     std::string error;
     if (hardware_available) {
         for (const int candidate : candidates) {
@@ -352,20 +352,20 @@ bool GstreamerMjpegCamera::open(int camera_index, const std::string& device, int
             GstreamerFrame first;
             if (pullFrame(first, 3000, error)) {
                 std::cerr << "GStreamer camera opened: " << device_ << " " << width_ << "x"
-                          << height_ << "@" << negotiated_fps_
-                          << " decoder=spacemitdec output=NV12\n"
-                          << "[Decoder] Using hardware decoder: spacemitdec (V4L2 M2M/MJPEG -> "
-                             "NV12)\n";
+                            << height_ << "@" << negotiated_fps_
+                            << " decoder=spacemitdec output=NV12\n"
+                            << "[Decoder] Using hardware decoder: spacemitdec (V4L2 M2M/MJPEG -> "
+                            "NV12)\n";
                 return true;
             }
             destroyPipeline(true);
         }
         std::cerr << "[Decoder] Hardware decoder spacemitdec failed"
-                  << (error.empty() ? "" : ": " + error)
-                  << "; falling back to software decoder jpegdec\n";
+                    << (error.empty() ? "" : ": " + error)
+                    << "; falling back to software decoder jpegdec\n";
     } else {
         std::cerr << "[Decoder] Using software fallback because no usable hardware decoder was "
-                     "detected\n";
+                    "detected\n";
     }
     for (const int candidate : candidates) {
         if (candidate <= 0) continue;
@@ -373,9 +373,9 @@ bool GstreamerMjpegCamera::open(int camera_index, const std::string& device, int
         GstreamerFrame first;
         if (pullFrame(first, 3000, error)) {
             std::cerr << "GStreamer camera opened: " << device_ << " " << width_ << "x" << height_
-                      << "@" << negotiated_fps_ << " decoder=jpegdec output=NV12\n"
-                      << "[Decoder] Using software decoder: jpegdec"
-                      << (hardware_available ? " (hardware fallback)" : "") << "\n";
+                        << "@" << negotiated_fps_ << " decoder=jpegdec output=NV12\n"
+                        << "[Decoder] Using software decoder: jpegdec"
+                        << (hardware_available ? " (hardware fallback)" : "") << "\n";
             return true;
         }
         destroyPipeline(true);

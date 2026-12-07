@@ -82,14 +82,12 @@ class AutoCollectionTests(unittest.TestCase):
 
     def test_optional_auto_collection_view_shows_sample_result(self):
         frame = np.zeros((480, 640, 3), dtype=np.uint8)
-        with (
-            patch("auto_collect.os.environ", {"DISPLAY": ":1"}),
-            patch("auto_collect.cv2.namedWindow"),
-            patch("auto_collect.cv2.resizeWindow"),
-            patch("auto_collect.cv2.imshow") as imshow,
-            patch("auto_collect.cv2.waitKey"),
-            patch("auto_collect.cv2.destroyWindow"),
-        ):
+        with patch("auto_collect.os.environ", {"DISPLAY": ":1"}), \
+            patch("auto_collect.cv2.namedWindow"), \
+            patch("auto_collect.cv2.resizeWindow"), \
+            patch("auto_collect.cv2.imshow") as imshow, \
+            patch("auto_collect.cv2.waitKey"), \
+            patch("auto_collect.cv2.destroyWindow"):
             view = AutoCollectionView([10, 10, 630, 470], 20)
             view.update(
                 frame,
@@ -409,16 +407,14 @@ class AutoCollectionTests(unittest.TestCase):
                 "T_camera_board": self.pose(0.5).tolist(),
                 "quality": {"corners": 12, "reprojection_rms_px": 0.1},
             }
-            with (
-                patch("auto_collect.RealSenseCamera", return_value=camera),
-                patch("auto_collect.ArmFeedback", return_value=arm),
-                patch("auto_collect.CharucoDetector", return_value=detector),
-                patch("auto_collect.load_model", return_value=FakeModel()),
-                patch("auto_collect.ensure_can_control"),
-                patch("auto_collect.live_board"),
-                patch("auto_collect.move_and_watch") as move,
-                patch("auto_collect.capture_sample", return_value=(sample, frame, frame)),
-            ):
+            with patch("auto_collect.RealSenseCamera", return_value=camera), \
+                patch("auto_collect.ArmFeedback", return_value=arm), \
+                patch("auto_collect.CharucoDetector", return_value=detector), \
+                patch("auto_collect.load_model", return_value=FakeModel()), \
+                patch("auto_collect.ensure_can_control"), \
+                patch("auto_collect.live_board"), \
+                patch("auto_collect.move_and_watch") as move, \
+                patch("auto_collect.capture_sample", return_value=(sample, frame, frame)):
                 self.assertEqual(run_plan(plan_path, output, 10), 8)
             self.assertGreater(move.call_count, 8)
             self.assertEqual(len(list(output.glob("sample_*.json"))), 8)
@@ -469,18 +465,16 @@ class AutoCollectionTests(unittest.TestCase):
                 "T_camera_board": self.pose(0.5).tolist(),
                 "quality": {"corners": 12, "reprojection_rms_px": 0.1},
             }
-            with (
-                patch("auto_collect.RealSenseCamera", return_value=camera),
-                patch("auto_collect.ArmFeedback", return_value=arm),
-                patch("auto_collect.CharucoDetector", return_value=detector),
-                patch("auto_collect.load_model", return_value=FakeModel()),
-                patch("auto_collect.ensure_can_control"),
-                patch("auto_collect.live_board"),
-                patch("auto_collect.move_and_watch") as move,
-                patch("auto_collect.stream_smooth_route") as stream,
-                patch("auto_collect.AutoCollectionView") as view_factory,
-                patch("auto_collect.capture_sample", return_value=(sample, frame, frame)),
-            ):
+            with patch("auto_collect.RealSenseCamera", return_value=camera), \
+                patch("auto_collect.ArmFeedback", return_value=arm), \
+                patch("auto_collect.CharucoDetector", return_value=detector), \
+                patch("auto_collect.load_model", return_value=FakeModel()), \
+                patch("auto_collect.ensure_can_control"), \
+                patch("auto_collect.live_board"), \
+                patch("auto_collect.move_and_watch") as move, \
+                patch("auto_collect.stream_smooth_route") as stream, \
+                patch("auto_collect.AutoCollectionView") as view_factory, \
+                patch("auto_collect.capture_sample", return_value=(sample, frame, frame)):
                 self.assertEqual(run_plan(plan_path, output, 10, show=True), 8)
             self.assertEqual(move.call_count, 8)
             self.assertEqual(stream.call_count, 8)
@@ -526,18 +520,16 @@ class AutoCollectionTests(unittest.TestCase):
                     events.append("capture")
                     return sample, frame, frame
 
-                with (
-                    patch("auto_collect.RealSenseCamera", return_value=camera),
-                    patch("auto_collect.ArmFeedback", return_value=arm),
-                    patch("auto_collect.CharucoDetector"),
-                    patch("auto_collect.load_model", return_value=FakeModel()),
-                    patch("auto_collect.ensure_can_control"),
-                    patch("auto_collect.live_board"),
-                    patch("auto_collect.move_and_watch"),
-                    patch("auto_collect.stream_smooth_route"),
-                    patch("home_start.move_home", side_effect=home),
-                    patch("auto_collect.capture_sample", side_effect=capture),
-                ):
+                with patch("auto_collect.RealSenseCamera", return_value=camera), \
+                    patch("auto_collect.ArmFeedback", return_value=arm), \
+                    patch("auto_collect.CharucoDetector"), \
+                    patch("auto_collect.load_model", return_value=FakeModel()), \
+                    patch("auto_collect.ensure_can_control"), \
+                    patch("auto_collect.live_board"), \
+                    patch("auto_collect.move_and_watch"), \
+                    patch("auto_collect.stream_smooth_route"), \
+                    patch("home_start.move_home", side_effect=home), \
+                    patch("auto_collect.capture_sample", side_effect=capture):
                     if home_failed:
                         with self.assertRaisesRegex(RuntimeError, "HOME failed"):
                             run_plan(plan_path, output, 10, start_home=True, home_path=home_path)
@@ -570,10 +562,8 @@ class AutoCollectionTests(unittest.TestCase):
                 make_plan(source, calibration, root / "plan.json", margin_px=5.0)
             camera = Mock()
             camera.info = dict(self.camera, fps=6)
-            with (
-                patch("auto_collect.RealSenseCamera", return_value=camera) as open_camera,
-                patch("auto_collect.ArmFeedback", side_effect=RuntimeError("mock stop")),
-            ):
+            with patch("auto_collect.RealSenseCamera", return_value=camera) as open_camera, \
+                patch("auto_collect.ArmFeedback", side_effect=RuntimeError("mock stop")):
                 with self.assertRaisesRegex(RuntimeError, "mock stop"):
                     run_plan(root / "plan.json", root / "automatic", 10, fps=6)
             self.assertEqual(open_camera.call_args.kwargs["image_profile"]["fps"], 6)

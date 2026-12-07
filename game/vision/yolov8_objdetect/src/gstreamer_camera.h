@@ -1,7 +1,7 @@
 // Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 // SPDX-License-Identifier: Apache-2.0
-#ifndef YOLOV8_OBJDETECT_SRC_GSTREAMER_CAMERA_H_
-#define YOLOV8_OBJDETECT_SRC_GSTREAMER_CAMERA_H_
+#ifndef GSTREAMER_CAMERA_H
+#define GSTREAMER_CAMERA_H
 
 #include <gst/app/gstappsink.h>
 #include <gst/gst.h>
@@ -26,7 +26,7 @@ public:
     GstreamerMjpegCamera(const GstreamerMjpegCamera&) = delete;
 
     bool open(int camera_index, const std::string& device, int width, int height, int fps,
-              int focus = 0, int zoom = 181, int max_frames = 0);
+                int focus = 0, int zoom = 181, int max_frames = 0);
     bool read(GstreamerFrame& frame, int timeout_ms = 1000);
     // Compatibility API: this necessarily makes a detached copy because a
     // bare cv::Mat cannot retain the GstBuffer mapping lifetime.
@@ -70,4 +70,4 @@ private:
     bool copy_reported_ = false;
 };
 
-#endif  // YOLOV8_OBJDETECT_SRC_GSTREAMER_CAMERA_H_
+#endif  // GSTREAMER_CAMERA_H

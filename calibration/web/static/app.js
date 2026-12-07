@@ -517,6 +517,8 @@ function render() {
 }
 function operatorFailure(error) {
   const value = String(error || "");
+  if (/切换 CAN 位置控制|CAN handoff|不在 CAN 位置控制/i.test(value))
+    return "未能确认 CAN 位置控制，请退出厂商 Web 或遥操并检查机械臂状态。";
   if (/no fresh .*Revo2 position feedback|missing Revo2 position timestamp/i.test(value))
     return "未收到手指位置反馈，请检查灵巧手通信。";
   if (/Revo2|灵巧手|手指/i.test(value)) return "灵巧手复位未完成，请检查连接和活动空间后重试。";
@@ -748,7 +750,10 @@ async function prepareAction(action) {
     "使用当前数据重新计算，不会移动机械臂。",
   ];
   text("confirm-title", c[0]);
-  text("confirm-description", c[1]);
+  const motion = ["home", "auto", "restore"].includes(action);
+  text("confirm-description", motion
+    ? `${c[1]} 请先退出厂商 Web 和遥操。若机械臂处于以太网位置控制，网页会先切回 CAN 并确认反馈。`
+    : c[1]);
   $("quality-confirm").hidden = !source?.approval_required;
   $("quality-checked").checked = false;
   $("reason").value = "";

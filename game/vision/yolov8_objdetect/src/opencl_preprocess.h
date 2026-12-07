@@ -1,7 +1,7 @@
 // Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 // SPDX-License-Identifier: Apache-2.0
-#ifndef YOLOV8_OBJDETECT_SRC_OPENCL_PREPROCESS_H_
-#define YOLOV8_OBJDETECT_SRC_OPENCL_PREPROCESS_H_
+#ifndef OPENCL_PREPROCESS_H
+#define OPENCL_PREPROCESS_H
 
 #include <memory>
 #include <opencv2/core/mat.hpp>
@@ -35,4 +35,4 @@ private:
     std::string device_name_;
 };
 
-#endif  // YOLOV8_OBJDETECT_SRC_OPENCL_PREPROCESS_H_
+#endif  // OPENCL_PREPROCESS_H

@@ -28,7 +28,7 @@ game/backend/components/<组件 id>/
 └── scripts/        # 可选，生命周期命令
 ```
 
-新增或删除组件后，执行 `mm` 安装并重启 `dice-arena serve`。
+新增或删除组件后，执行 `mm` 安装并重启 `bash dice_arena_service.sh run`。
 
 ## manifest.json 字段
 
@@ -64,14 +64,14 @@ game/backend/components/<组件 id>/
 
 ## 生命周期与组件命令
 
-`dice-arena serve` 启动游戏前，对配置引用的语音组件执行 `lifecycle.start`。
-`dice-arena component` 使用与 `dice-arena serve` 相同的现场配置和运行目录管理组件：
+`bash dice_arena_service.sh run` 启动游戏前，对配置引用的语音组件执行 `lifecycle.start`。
+`bash dice_arena_service.sh component` 使用与 `bash dice_arena_service.sh run` 相同的现场配置和运行目录管理组件：
 
 ```bash
-dice-arena component list
-dice-arena component health tts_moss_nano
-dice-arena component selected vision_adjudicator --game dice
-dice-arena component referenced tts
+bash dice_arena_service.sh component list
+bash dice_arena_service.sh component health tts_moss_nano
+bash dice_arena_service.sh component selected vision_adjudicator --game dice
+bash dice_arena_service.sh component referenced tts
 ```
 
 - 现场配置为 `SITE/dice_arena/config.json`，尚未生成时读取安装默认值。

@@ -20,4 +20,4 @@
 | `hand_sequence` | 可选，手指往复动作，如平局的开合 |
 
 - 文件顶层的 `speed_percent`、`finger_duration_s` 等字段是本文件内各手势的默认值。
-- 修改后重新执行 `mm` 安装。运行中的进程检测到文件变化后拒绝继续执行，须重新启动 `dice-arena cycle` 或 `dice-arena serve`。
+- 修改后重新执行 `mm` 安装。运行中的进程检测到文件变化后拒绝继续执行，须重新启动 `bash cup_shake.sh cycle` 或 `bash dice_arena_service.sh run`。
