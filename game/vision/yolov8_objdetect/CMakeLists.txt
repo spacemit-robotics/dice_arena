@@ -8,6 +8,10 @@ set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type")
 # OpenCV and GStreamer are discovered through normal system search paths.
 # For a non-standard SDK, pass -DOpenCV_DIR=... and/or -DSPACEMIT_ORT_ROOT=....
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs highgui videoio)
+# OpenCV 5 moved contour geometry out of imgproc.
+if(OpenCV_VERSION VERSION_GREATER_EQUAL 5)
+    find_package(OpenCV REQUIRED COMPONENTS geometry)
+endif()
 find_package(OpenCL REQUIRED)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
@@ -73,7 +77,7 @@ target_link_libraries(yolov8_camera PRIVATE
 # Keep its library directory on the build-tree executable so checks and
 # service launches can resolve the same OpenCV version used at link time.
 set(OPENCV_BUILD_RPATH "")
-if(OpenCV_DIR MATCHES "/opt/opencv-spacemit/lib/cmake/opencv4/?$")
+if(OpenCV_DIR MATCHES "/opt/opencv-spacemit/lib/cmake/opencv[45]/?$")
     get_filename_component(OPENCV_BUILD_RPATH "${OpenCV_DIR}/../.." REALPATH)
 endif()
 
