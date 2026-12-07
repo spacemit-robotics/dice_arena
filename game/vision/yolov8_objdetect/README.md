@@ -27,7 +27,7 @@ ls "$PREFIX/share/dice_arena/game/vision/yolov8_objdetect/bin/yolov8_camera"
 ```
 
 - 依赖 OpenCV（存在时使用 `/opt/opencv-spacemit/lib/cmake/opencv4`）、OpenCL、GStreamer（`gstreamer-1.0`、`gstreamer-video-1.0`、`gstreamer-app-1.0`）和 SpacemiT ONNX Runtime 与 EP 开发文件。
-- 未找到 `spacemit_ort_env.h` 时 CMake 输出 `dice recognition not built: SpacemiT ONNX Runtime development files not found`，不构建识别程序，`dice-arena serve` 拒绝启动。
+- 未找到 `spacemit_ort_env.h` 时 CMake 输出 `dice recognition not built: SpacemiT ONNX Runtime development files not found`，不构建识别程序，`bash dice_arena_service.sh run` 拒绝启动。
 - 安装位置为 `share/dice_arena/game/vision/yolov8_objdetect/bin/yolov8_camera`；`$PREFIX` 为安装目录，`source build/envsetup.sh` 后为 SDK 的 `output/staging`。
 
 ## 游戏中的启动方式
@@ -95,7 +95,7 @@ share/dice_arena/game/vision/yolov8_objdetect/bin/yolov8_camera \
 
 ## 视频与 MediaMTX
 
-- MediaMTX 由 `dice-arena serve` 启动，配置为 `mediamtx/mediamtx.yml`，见 [MediaMTX 说明](../../../mediamtx/README.md)。识别程序以 RTSP 推流到 8554 端口，浏览器经 WebRTC（TCP 8889、UDP 8189）播放。
+- MediaMTX 由 `bash dice_arena_service.sh run` 启动，配置为 `mediamtx/mediamtx.yml`，见 [MediaMTX 说明](../../../mediamtx/README.md)。识别程序以 RTSP 推流到 8554 端口，浏览器经 WebRTC（TCP 8889、UDP 8189）播放。
 - 网页地址为全局配置 `video.webrtc_base_url` 加 `video.path`，默认 `http://<K3 地址>:8889/dice/det`；网页不使用识别程序事件中的 RTSP 地址。
 - MediaMTX 的 HTTP API 未启用。推流状态查看日志 `SITE/dice_arena/mediamtx.log`，推流成功时出现 `is publishing to path 'dice/det'`；也可在浏览器直接打开上述网页地址。
 - 检查 GStreamer 推流与编解码组件：
@@ -108,7 +108,7 @@ gst-inspect-1.0 spacemitdec
 
 ## 诊断
 
-诊断命令直接访问摄像头，执行前先停止 `dice-arena serve`。以下命令在任意可写目录执行（OpenCL 缓存写入当前目录）。
+诊断命令直接访问摄像头，执行前先停止 `bash dice_arena_service.sh run`。以下命令在任意可写目录执行（OpenCL 缓存写入当前目录）。
 `DEVICE` 取 `adjudicator_config.json` 中 `camera` 对应的设备，示例为默认配置的相机：
 
 ```bash

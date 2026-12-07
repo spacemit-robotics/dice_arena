@@ -5,7 +5,7 @@
 ## 生效方式
 
 - 在源码中修改后，在应用目录执行 `mm`，安装到 `share/dice_arena/game/backend/components/tts_moss_nano/config.json`。
-- 语音服务在 `dice-arena serve` 退出后保留，供下次启动复用；因此修改后须先停止语音服务，再重新启动 `dice-arena serve`，步骤见 [README](README.md) 的「修改配置后重启」。
+- 语音服务在 `bash dice_arena_service.sh run` 退出后保留，供下次启动复用；因此修改后须先停止语音服务，再重新启动 `bash dice_arena_service.sh run`，步骤见 [README](README.md) 的「修改配置后重启」。
 
 ## runtime（本地服务）
 
@@ -15,7 +15,7 @@
 | `root` | `tts/moss-tts-nano` | MOSS runtime 目录，相对 `game/`；模型与参考音频由 `python3 tools/download_assets.py` 下载，`mm` 安装 |
 | `model_dir` | `models/MOSS-TTS-Nano-100M-ONNX-xslim-dynq` | 模型目录，相对 `root`，须含 `browser_poc_manifest.json`；留空时自动查找 |
 | `host` | `127.0.0.1` | 服务监听地址，只允许回环地址 |
-| `port` | `18082` | 服务端口；`dice-arena serve` 按 18082 检查端口占用并复用语音服务，保持默认值 |
+| `port` | `18082` | 服务端口；`bash dice_arena_service.sh run` 按 18082 检查端口占用并复用语音服务，保持默认值 |
 | `base_url` | `http://127.0.0.1:18082` | 后端访问服务的地址，只允许 `http://` 回环地址 |
 
 ## voice（音色）

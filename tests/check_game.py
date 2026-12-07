@@ -31,7 +31,7 @@ def main():
         not (game / "backend/components/robot_arm_nero").exists()
         and not (game / "backend/games/rps").exists()
     )
-    # `dice-arena serve` starts the voice the game references, local MOSS-TTS first (start_web.sh).
+    # The game service starts the voice providers referenced by the game.
     referenced = subprocess.run(
         [
             sys.executable,

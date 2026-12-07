@@ -35,6 +35,7 @@ install(DIRECTORY algorithms calibration DESTINATION ${CMAKE_INSTALL_DATADIR}/di
 install(DIRECTORY tools DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena
     PATTERN "__pycache__" EXCLUDE PATTERN "*.in" EXCLUDE PATTERN "*.cmake.in" EXCLUDE)
 install(PROGRAMS calibrate.sh calibrate_web.sh calibration_web_service.sh
+    cup_shake.sh dice_arena_service.sh
     DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena)
 
 
@@ -77,11 +78,16 @@ install(FILES LICENSE NOTICE runtime_assets.json DESTINATION ${CMAKE_INSTALL_DAT
 install(DIRECTORY python/spacemit_dice_arena DESTINATION python PATTERN "__pycache__" EXCLUDE)
 install(FILES tests/check_game.py tests/check_runtime.py tests/check_tts_startup.py
     DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena/tests)
-file(RELATIVE_PATH COMMAND_PREFIX_FROM_BINDIR "/${CMAKE_INSTALL_BINDIR}" "/")
-set(COMMAND_NAME dice-arena)
-set(COMMAND_MODULE spacemit_dice_arena.operator)
-configure_file(tools/command.in ${CMAKE_CURRENT_BINARY_DIR}/${COMMAND_NAME} @ONLY)
-install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/${COMMAND_NAME} DESTINATION ${CMAKE_INSTALL_BINDIR})
+# Retire the previous app launcher on upgrades as well as fresh installations.
+install(CODE "
+    set(legacy \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/dice-arena\")
+    if(EXISTS \"\${legacy}\" AND NOT IS_SYMLINK \"\${legacy}\" AND NOT IS_DIRECTORY \"\${legacy}\")
+        file(READ \"\${legacy}\" launcher LIMIT 4096)
+        if(launcher MATCHES \"runpy[.]run_module\" AND launcher MATCHES \"spacemit_dice_arena[.]operator\")
+            file(REMOVE \"\${legacy}\")
+        endif()
+    endif()
+")
 
 if(BUILD_TESTING)
     # The full Mock integration test runs against the installed manipulation component.

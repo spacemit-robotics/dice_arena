@@ -23,12 +23,12 @@
 
 ![Dice Arena 系统架构](docs/assets/architecture.svg)
 
-- **游戏**：`dice-arena serve` 启动视频转发、本地语音和游戏后端。浏览器经 HTTP 访问游戏网页；后端运行游戏状态机（规则讲解、抓杯、摇杯、放杯、视觉判定、结果手势、返回 HOME），按槽位调用各组件。
+- **游戏**：`bash dice_arena_service.sh run` 启动视频转发、本地语音和游戏后端。浏览器经 HTTP 访问游戏网页；后端运行游戏状态机（规则讲解、抓杯、摇杯、放杯、视觉判定、结果手势、返回 HOME），按槽位调用各组件。
 - **机械臂**：`robot_arm_spacemit` 调用抓杯应用 `CupApplication`。抓杯规划用 RealSense 图像识别杯体、求逆解并检查路径，动作经 manipulation 的 `DeviceClient` 和 `manipulation-device` 下发到 Nero 机械臂与 Revo2 灵巧手。
 - **视觉与视频**：`vision_yolov8_objdetect` 启动识别程序 `yolov8_camera`，在 SpacemiT EP 上推理，组件根据稳定观测裁决胜负；识别画面以 RTSP 推送到 MediaMTX，浏览器经 WebRTC 播放。
 - **语音**：`tts_moss_nano` 调用本机 MOSS-TTS 服务合成台词，由后端经板端 PipeWire 播放。
-- **标定与配置**：手眼标定经 manipulation 驱动机械臂，用 RealSense 采样并求解外参，结果写入现场目录 `SITE`；`apply` 生成 `SITE/green_cup.json`，`dice-arena configure` 再生成 `SITE/cup_application.json`。
-- **任务状态**：任务策略库 `libcup_task.so`（C ABI）检查阶段顺序，动作发出后失败即锁定；需要人工处理的任务状态记录在 `SITE/runtime/task_state.json`，程序重启后仍拒绝运动，直到现场操作人员处理并执行 `dice-arena reset`。
+- **标定与配置**：手眼标定经 manipulation 驱动机械臂，用 RealSense 采样并求解外参，结果写入现场目录 `SITE`；`apply` 生成 `SITE/green_cup.json`，`bash cup_shake.sh configure` 再生成 `SITE/cup_application.json`。
+- **任务状态**：任务策略库 `libcup_task.so`（C ABI）检查阶段顺序，动作发出后失败即锁定；需要人工处理的任务状态记录在 `SITE/runtime/task_state.json`，程序重启后仍拒绝运动，直到现场操作人员处理并执行 `bash cup_shake.sh reset`。
 
 ## 安装
 
@@ -69,7 +69,7 @@ manipulation configure nero --variant revo2_right
 
 - 配置保存到 `SITE/nero/device.yaml`，包含驱动、连接参数、关节限位和末端通道；已有文件不覆盖。
 - `configure` 同时把 Nero 设为当前设备。主机上还配置了其他设备时，标定和生成抓杯配置前先执行 `manipulation use nero`。
-- `dice-arena configure` 记录 Nero 的配置路径，之后的抓杯和游戏不受当前设备切换的影响。
+- `bash cup_shake.sh configure` 记录 Nero 的配置路径，之后的抓杯和游戏不受当前设备切换的影响。
 
 退出厂商 Web、遥操及其他控制程序，按实际接口名启用 CAN。随附配置使用 `can0`、1 Mbps：
 
@@ -90,14 +90,20 @@ sudo ip link set can0 up type can bitrate 1000000
 
 标定与抓杯使用相同的分辨率、裁剪区域和相机内参，不复用其他安装的外参。
 
-自动采样会驱动机械臂，须预留整条路线的运动空间。退出其他设备控制程序，设置工程师 PIN 后启动标定网页：
+自动采样会驱动机械臂，须预留整条路线的运动空间。先退出厂商 Web、遥操和其他设备控制程序。首次使用标定网页或更换工程师 PIN 时，执行以下命令并按提示输入两次相同的 8–20 位数字。
 
 ```bash
 bash calibrate_web.sh --set-pin
-bash calibrate_web.sh --host 0.0.0.0
 ```
 
-浏览器打开 `http://<主机地址>:8091/`，按顺序完成：
+在后台启动标定网页并查看服务状态。
+
+```bash
+bash calibration_web_service.sh start --host 0.0.0.0
+bash calibration_web_service.sh status
+```
+
+状态为 `"running": true` 时，浏览器打开 `http://<主机地址>:8091/` 并按顺序完成以下操作。
 
 1. 示教并设置标定板可见区域。
 2. 生成路线，自动采样并求解外参。
@@ -105,7 +111,13 @@ bash calibrate_web.sh --host 0.0.0.0
 
 - 结果保存在 `SITE/calibration/`，应用结果时生成 `SITE/green_cup.json`。
 - 更换相机、基座或外参后，须重新登记桌面。
-- 完成后按 Ctrl+C 退出标定网页。
+- 参照[标定与抓杯操作](docs/grasp.md)确认网页切回 CAN 的条件。
+
+等当前作业结束后，停止后台服务。
+
+```bash
+bash calibration_web_service.sh stop
+```
 
 ## 抓杯与游戏
 
@@ -114,7 +126,7 @@ bash calibrate_web.sh --host 0.0.0.0
 完成标定和桌面登记并退出标定程序后执行：
 
 ```bash
-dice-arena configure
+bash cup_shake.sh configure
 ```
 
 - 配置保存到 `SITE/cup_application.json`，已有文件不覆盖。
@@ -127,20 +139,22 @@ dice-arena configure
 以下命令会驱动真机。机械臂须未持物并位于 HOME，杯子位于视觉工作区，操作人员能观察完整动作：
 
 ```bash
-dice-arena cycle
+bash cup_shake.sh cycle
 ```
 
 - `cycle` 执行一次抓杯、摇杯和放杯。默认手部闭合后直接抬杯，不检测是否抓稳。
-- 需要返回 HOME 时，先确认未持物、路径无障碍，再执行 `dice-arena home`；该命令同时张开手部。
+- 需要返回 HOME 时，先确认未持物、路径无障碍，再执行 `bash cup_shake.sh home`；该命令同时张开手部。
 - 故障或持杯时取消，应用不会自动归位、张开手部或恢复。任务状态记录在 `SITE/runtime/task_state.json`，程序重启后仍拒绝运动。
-  现场操作人员检查并处理机械臂、灵巧手和杯子后，执行 `dice-arena reset` 清除记录。
+  现场操作人员检查并处理机械臂、灵巧手和杯子后，执行 `bash cup_shake.sh reset` 清除记录。
 
 ### 启动游戏
 
-将装好骰子的杯子放在视觉工作区，机械臂位于 HOME 且手部张开，然后启动游戏：
+将装好骰子的杯子放在视觉工作区，确认机械臂位于 HOME 且手部张开。用 `bash dice_arena_service.sh start` 在后台启动游戏，启停和日志命令见[游戏服务与排障](docs/real_robot.md#1-服务管理)。
+
+在终端直接调试时，使用前台命令启动游戏。
 
 ```bash
-dice-arena serve
+bash dice_arena_service.sh run
 ```
 
 浏览器打开 `http://<主机地址>:8080/`。按 Ctrl+C 停止游戏和视频服务，语音服务保留，供下次启动复用。
@@ -162,7 +176,9 @@ dice-arena serve
 ```text
 src/、include/                动作控制与持物状态管理
 python/cup_shake/             抓杯规划与动作编排
-python/spacemit_dice_arena/    dice-arena 统一命令入口
+cup_shake.sh                 抓杯配置、检查和动作
+dice_arena_service.sh        游戏启停、状态和组件管理
+python/spacemit_dice_arena/    游戏脚本实现
 algorithms/                  抓杯算法、模型、TCP 和手部几何
 calibration/                 手眼标定 CLI/Web、配置与示教路线
 game/                        游戏后端、网页、语音与骰子识别
