@@ -4,7 +4,7 @@
 
 | 文件 | 内容 | 生效方式 |
 | --- | --- | --- |
-| `game/backend/components/vision_yolov8_objdetect/config.json` | 识别程序路径与进程模式 | `mm` 安装后重启 `dice-arena serve` |
+| `game/backend/components/vision_yolov8_objdetect/config.json` | 识别程序路径与进程模式 | `mm` 安装后重启 `bash dice_arena_service.sh run` |
 | `game/backend/games/dice/adjudicator_config.json` | 模型、检测参数、摄像头与推流 | `mm` 安装后，下一次进入游戏或下一次裁决时重建识别进程 |
 
 类别映射、每侧数量、分组方式、胜负规则、视频路径和超时属于游戏 manifest 的 `vision_profile`，见 [摇骰子游戏参数](../../games/dice/parameters.md)。
@@ -17,8 +17,8 @@
 | 字段 | 当前值 | 说明 |
 | --- | --- | --- |
 | `schema_version` | `1` | 固定为 `1` |
-| `runtime.binary` | `vision/yolov8_objdetect/bin/yolov8_camera` | 识别程序，相对 `game/`；`mm` 在 K3 上编译安装，缺失时 `dice-arena serve` 拒绝启动 |
-| `runtime.working_dir` | `vision/yolov8_objdetect` | 不经 `dice-arena` 运行时的进程工作目录；由 `dice-arena serve` 运行时为 `SITE/dice_arena/vision/`。OpenCL 缓存写在工作目录 |
+| `runtime.binary` | `vision/yolov8_objdetect/bin/yolov8_camera` | 识别程序，相对 `game/`；`mm` 在 K3 上编译安装，缺失时 `bash dice_arena_service.sh run` 拒绝启动 |
+| `runtime.working_dir` | `vision/yolov8_objdetect` | 单独运行识别组件时的进程工作目录；由游戏服务启动时为 `SITE/dice_arena/vision/`。OpenCL 缓存写在工作目录 |
 | `runtime.mode` | `resident` | `resident` 与 `prewarm_camera: true` 同时设置时，识别进程在进入游戏时启动，跨回合常驻复用；`per_request` 时进入游戏不启动，每次裁决时启动、裁决结束后停止，网页只在裁决期间有实时画面 |
 | `runtime.prewarm_camera` | `true` | 常驻模式下保持摄像头与推流 |
 | `runtime.terminate_grace_seconds` | `5` | 停止识别进程时先发送 SIGTERM，超过该时间（`(0,30]` 秒）未退出则强制结束 |

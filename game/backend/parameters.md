@@ -12,15 +12,15 @@
 | `SITE/dice_arena/config.json` | 现场配置，游戏运行时读取的唯一副本 |
 | `game/backend/config.json` | 安装默认值，`mm` 安装到 `share/dice_arena/game/backend/config.json` |
 
-- `dice-arena serve` 启动时，若现场配置不存在，则从安装默认值复制一份，并打印 `game configuration: <路径>`。
+- `bash dice_arena_service.sh run` 启动时，若现场配置不存在，则从安装默认值复制一份，并打印 `game configuration: <路径>`。
 - 重新安装不覆盖现场配置；修改安装默认值只影响新生成的现场配置。
 - 直接编辑现场配置，保存后自动重载。内容无效时保留上一份有效配置，服务输出 `[arena] keep last good config: ...`。
-- `providers.tts_local` 在服务启动时确定，修改后须重新启动 `dice-arena serve`；其余字段的生效时机见字段说明。
-- 恢复默认值时，停止 `dice-arena serve`，删除现场配置后重新启动：
+- `providers.tts_local` 在服务启动时确定，修改后须重新启动 `bash dice_arena_service.sh run`；其余字段的生效时机见字段说明。
+- 恢复默认值时，停止 `bash dice_arena_service.sh run`，删除现场配置后重新启动：
 
 ```bash
 rm "$HOME/.local/share/spacemit-manipulation/site/dice_arena/config.json"
-dice-arena serve
+bash dice_arena_service.sh run
 ```
 
 ## 字段说明
@@ -31,9 +31,9 @@ dice-arena serve
 | --- | --- | --- |
 | `schema_version` | `1` | 固定为 `1` |
 | `games_enabled` | `{"dice": true}` | 按游戏 id 启停，优先于游戏 manifest 的 `enabled`；未列出的游戏使用 manifest 的值。停用的游戏不在网页列表显示，也不能进入。刷新网页后生效 |
-| `providers.tts_local` | `tts_moss_nano` | 本地语音合成组件，供 `mode: tts_local` 的台词使用；全局配置和游戏 manifest 均未指定时使用 `tts_moss_nano`。所有启用的游戏只能引用同一个本地语音组件，否则服务拒绝启动。修改后须重新启动 `dice-arena serve` |
+| `providers.tts_local` | `tts_moss_nano` | 本地语音合成组件，供 `mode: tts_local` 的台词使用；全局配置和游戏 manifest 均未指定时使用 `tts_moss_nano`。所有启用的游戏只能引用同一个本地语音组件，否则服务拒绝启动。修改后须重新启动 `bash dice_arena_service.sh run` |
 | `providers.vision_adjudicator` | `vision_yolov8_objdetect` | 视觉裁决组件，下一次裁决生效 |
-| `providers.robot_arm` | `robot_arm_spacemit` | 机械臂组件，读取 `SITE/cup_application.json`（由 `dice-arena configure` 生成）。未配置或组件不可用时，机械臂命令返回失败，按状态机的失败路由处理 |
+| `providers.robot_arm` | `robot_arm_spacemit` | 机械臂组件，读取 `SITE/cup_application.json`（由 `bash cup_shake.sh configure` 生成）。未配置或组件不可用时，机械臂命令返回失败，按状态机的失败路由处理 |
 | `providers.tts_remote`、`providers.asr` | 未配置 | 远程语音合成与语音识别槽位；SDK 未包含对应组件 |
 | `voice` | `default` | 默认音色；`default` 表示使用语音组件配置的音色 |
 | `speed` | `1.0` | 默认语速；`tts_moss_nano` 仅支持 `1.0` |
@@ -71,7 +71,7 @@ dice-arena serve
 - 刷新或关闭单个网页不取消回合；全部网页断开 45 秒后结束回合。
 - 台词由服务合成，经板端默认 PipeWire 输出播放，同时发送给网页播放；网页静音或播放失败不影响游戏进度。
 - 待机页的第一次按键只唤醒到游戏列表；之后方向键选择游戏，绿色键进入。
-- `dice-arena status` 输出中的 `board_input` 和 `shared_audio` 显示设备、权限与板端播放状态。
+- `bash dice_arena_service.sh health` 输出中的 `board_input` 和 `shared_audio` 显示设备、权限与板端播放状态。
 
 `input_board_enable: false` 时，服务不读取板端按键，各网页直接创建回合，同一时间只保留最新创建的回合。
 

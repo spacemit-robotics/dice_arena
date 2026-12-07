@@ -60,6 +60,9 @@ class ArmFeedback:
     def state(self):
         return self.device.state()
 
+    def select_position_control(self):
+        self.device.select_position_control()
+
     def move(self, target):
         """Verified point move at this arm's speed_percent (see framework.MAX_SPEED_PERCENT)."""
         self.device.move(target, self.speed_percent)

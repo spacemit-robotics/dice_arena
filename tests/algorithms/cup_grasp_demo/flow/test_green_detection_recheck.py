@@ -124,10 +124,8 @@ class DetectionRecheckTests(unittest.TestCase):
         for color in ("green", "gray"):
             self.run = self.root / color
             self.run.mkdir()
-            with (
-                self.subTest(color=color),
-                patch.object(flow.common, "new_run", return_value=self.run),
-            ):
+            with self.subTest(color=color), \
+                patch.object(flow.common, "new_run", return_value=self.run):
                 self.infer.reset_mock()
                 self.infer.side_effect = [self.prediction(0), self.prediction(1)]
                 self.locate.side_effect = [
@@ -146,10 +144,8 @@ class DetectionRecheckTests(unittest.TestCase):
         self.w._vision = object()
         for color in ("green", "gray"):
             error = WorkspaceCupSelectionError(color)
-            with (
-                self.subTest(color=color),
-                patch.object(self.w, "_capture_once", side_effect=[error, "fresh"]) as capture,
-            ):
+            with self.subTest(color=color), \
+                patch.object(self.w, "_capture_once", side_effect=[error, "fresh"]) as capture:
                 self.assertEqual(self.w.capture(), "fresh")
                 self.assertEqual(capture.call_count, 2)
             with patch.object(self.w, "_capture_once", side_effect=error) as capture:

@@ -321,7 +321,7 @@ class PolicyTests(unittest.TestCase):
             try:
                 result = app.command("reset_home")
                 self.assertEqual(result["status"], "failed")
-                self.assertIn("dice-arena reset", result["reason"])
+                self.assertIn("bash cup_shake.sh reset", result["reason"])
             finally:
                 app.close()
             self.assertEqual(CupApplication(filename).reset()["state"], "fault")

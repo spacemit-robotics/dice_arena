@@ -18,10 +18,8 @@ class FileScanTest(unittest.TestCase):
 
     def test_duplicate_scan_is_coalesced_then_change_detected(self):
         w = self.workflow(0.25)
-        with (
-            patch.object(flow.time, "monotonic", side_effect=[10.0, 10.01, 10.3]),
-            patch.object(flow, "digest", return_value="new"),
-        ):
+        with patch.object(flow.time, "monotonic", side_effect=[10.0, 10.01, 10.3]), \
+            patch.object(flow, "digest", return_value="new"):
             w.unchanged()
             w.file_stamp.return_value = (1, 2, 6, 7, 8)
             w.unchanged()
@@ -38,10 +36,8 @@ class FileScanTest(unittest.TestCase):
 
     def test_round_boundary_forces_scan_inside_interval(self):
         w = self.workflow(0.25)
-        with (
-            patch.object(flow.time, "monotonic", side_effect=[10.0, 10.01]),
-            patch.object(flow, "digest", return_value="new"),
-        ):
+        with patch.object(flow.time, "monotonic", side_effect=[10.0, 10.01]), \
+            patch.object(flow, "digest", return_value="new"):
             w.unchanged()
             w.file_stamp.return_value = (1, 2, 6, 7, 8)
             with self.assertRaisesRegex(ValueError, "变化"):

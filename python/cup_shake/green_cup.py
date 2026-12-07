@@ -393,15 +393,16 @@ class GreenCupPlanner:
                 duration, ramp, normalized = self.delivery.trapezoid_profile(
                     begin, target, velocity, acceleration
                 )
-                position = lambda t: self.delivery.trapezoid_position(  # noqa: E731
-                    t, duration, ramp, normalized
-                )
+
+                def position(t):
+                    return self.delivery.trapezoid_position(t, duration, ramp, normalized)
             else:  # Quintic: u = 10t^3 - 15t^4 + 6t^5 over smooth_duration.
                 duration = self.delivery.smooth_duration(begin, target, velocity, acceleration)
                 normalized = 1.875 / duration
-                position = lambda t: (lambda x: 10 * x**3 - 15 * x**4 + 6 * x**5)(
-                    min(1.0, t / duration)
-                )  # noqa: E731
+
+                def position(t):
+                    x = min(1.0, t / duration)
+                    return 10 * x**3 - 15 * x**4 + 6 * x**5
             peak = max(peak, normalized * max(abs(b - a) for a, b in zip(begin, target)))
             count = max(1, math.ceil(duration * KNOT_HZ))
             for i in range(1, count + 1):

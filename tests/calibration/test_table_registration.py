@@ -24,13 +24,11 @@ class TableRegistrationTests(unittest.TestCase):
 
         session = self.root / "table-session"
         session.mkdir()
-        with (
-            patch.object(planar_scene, "load_config", return_value={}),
-            patch.object(planar_scene.common, "new_run", return_value=session / "run"),
+        with patch.object(planar_scene, "load_config", return_value={}), \
+            patch.object(planar_scene.common, "new_run", return_value=session / "run"), \
             patch.object(
-                planar_scene.common, "capture_rgbd", side_effect=ValueError("bad depth")
-            ) as capture,
-        ):
+                    planar_scene.common, "capture_rgbd", side_effect=ValueError("bad depth")
+                ) as capture:
             with self.assertRaisesRegex(ValueError, "bad depth"):
                 planar_scene.capture(SimpleNamespace(session=session, config=self.config))
         capture.assert_called_once_with(

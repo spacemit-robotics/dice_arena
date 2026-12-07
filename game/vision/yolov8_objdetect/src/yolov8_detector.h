@@ -1,7 +1,7 @@
 // Copyright (C) 2026 SpacemiT (Hangzhou) Technology Co. Ltd.
 // SPDX-License-Identifier: Apache-2.0
-#ifndef YOLOV8_OBJDETECT_SRC_YOLOV8_DETECTOR_H_
-#define YOLOV8_OBJDETECT_SRC_YOLOV8_DETECTOR_H_
+#ifndef YOLOV8_DETECTOR_H
+#define YOLOV8_DETECTOR_H
 
 #include <cstddef>
 #include <cstdint>
@@ -30,11 +30,11 @@ public:
     Yolov8Detector& operator=(const Yolov8Detector&) = delete;
 
     bool init(const std::string& model_path, int intra_threads = 1,
-              const std::string& ep_affinity = {});
+                const std::string& ep_affinity = {});
     std::vector<Detection> infer(const float* data, std::size_t count, float conf_threshold,
-                                 float scale, int pad_x, int pad_y, int image_width,
-                                 int image_height, float iou_threshold = 0.45f,
-                                 int max_detections = 300);
+                                float scale, int pad_x, int pad_y, int image_width,
+                                int image_height, float iou_threshold = 0.45f,
+                                int max_detections = 300);
 
     bool ready() const { return session_opaque_ != nullptr; }
 
@@ -48,4 +48,4 @@ private:
     std::vector<int64_t> output_shape_;
 };
 
-#endif  // YOLOV8_OBJDETECT_SRC_YOLOV8_DETECTOR_H_
+#endif  // YOLOV8_DETECTOR_H

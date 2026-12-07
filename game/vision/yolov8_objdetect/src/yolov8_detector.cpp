@@ -35,9 +35,9 @@ float iou(const Detection& a, const Detection& b) {
 }
 
 std::vector<Detection> nms_class_aware(std::vector<Detection> candidates, float iou_threshold,
-                                       int max_detections) {
+                                        int max_detections) {
     std::sort(candidates.begin(), candidates.end(),
-              [](const Detection& a, const Detection& b) { return a.confidence > b.confidence; });
+                [](const Detection& a, const Detection& b) { return a.confidence > b.confidence; });
     std::vector<Detection> kept;
     kept.reserve(
             std::min<std::size_t>(candidates.size(), static_cast<std::size_t>(max_detections)));
@@ -74,7 +74,7 @@ Yolov8Detector::Yolov8Detector() = default;
 Yolov8Detector::~Yolov8Detector() = default;
 
 bool Yolov8Detector::init(const std::string& model_path, int intra_threads,
-                          const std::string& ep_affinity) {
+                            const std::string& ep_affinity) {
     try {
         impl_ = std::make_unique<Impl>();
         Ort::SessionOptions options;
@@ -130,9 +130,9 @@ bool Yolov8Detector::init(const std::string& model_path, int intra_threads,
 }
 
 std::vector<Detection> Yolov8Detector::infer(const float* data, std::size_t count,
-                                             float conf_threshold, float scale, int pad_x,
-                                             int pad_y, int image_width, int image_height,
-                                             float iou_threshold, int max_detections) {
+                                            float conf_threshold, float scale, int pad_x,
+                                            int pad_y, int image_width, int image_height,
+                                            float iou_threshold, int max_detections) {
     if (!impl_ || !impl_->session) throw std::runtime_error("detector is not initialized");
     if (!data || count != static_cast<std::size_t>(3 * kModelWidth * kModelHeight))
         throw std::runtime_error("unexpected input tensor size; expected 3*640*640 floats");
@@ -140,7 +140,7 @@ std::vector<Detection> Yolov8Detector::infer(const float* data, std::size_t coun
     Ort::MemoryInfo memory_info("Cpu", OrtAllocatorType::OrtDeviceAllocator, 0, OrtMemTypeDefault);
     const std::array<int64_t, 4> input_shape{1, 3, kModelHeight, kModelWidth};
     Ort::Value input = Ort::Value::CreateTensor<float>(memory_info, const_cast<float*>(data), count,
-                                                       input_shape.data(), input_shape.size());
+                                                        input_shape.data(), input_shape.size());
     const char* input_names[] = {input_name_.c_str()};
     const char* output_names[] = {output_name_.c_str()};
     auto outputs =
@@ -177,8 +177,8 @@ std::vector<Detection> Yolov8Detector::infer(const float* data, std::size_t coun
     static int debug_frames = 0;
     if (debug_frames < 3) {
         std::cerr << "YOLOv8 output debug: layout=" << (channels_first ? "[1,C,N]" : "[1,N,C]")
-                  << " channels=" << channels << " predictions=" << predictions
-                  << " classes=" << num_classes << "\n";
+                    << " channels=" << channels << " predictions=" << predictions
+                    << " classes=" << num_classes << "\n";
         ++debug_frames;
     }
 

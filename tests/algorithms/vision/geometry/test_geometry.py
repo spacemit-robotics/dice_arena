@@ -164,10 +164,8 @@ class PlaneRefinementTest(unittest.TestCase):
         from vision.geometry.table_plane import _plane, Config
 
         for count in (0, 2, 99):
-            with (
-                self.subTest(count=count),
-                self.assertRaisesRegex(ValueError, "table_plane_insufficient_valid_depth"),
-            ):
+            with self.subTest(count=count), \
+                self.assertRaisesRegex(ValueError, "table_plane_insufficient_valid_depth"):
                 _plane(np.zeros((count, 3)), Config())
 
     def test_refine_before_support_gate(self):

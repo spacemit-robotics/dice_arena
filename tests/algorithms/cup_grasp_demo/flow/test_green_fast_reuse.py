@@ -43,10 +43,8 @@ class FastReuseTest(unittest.TestCase):
                 start_q_rad=list(start), stages=[dict(target_q_rad=t) for t in targets], blockers=[]
             )
 
-        with (
-            patch.object(f, "vertical_targets", return_value=[[0.2] * 7]) as ik,
-            patch.object(f, "arm_plan", side_effect=route) as plan,
-        ):
+        with patch.object(f, "vertical_targets", return_value=[[0.2] * 7]) as ik, \
+            patch.object(f, "arm_plan", side_effect=route) as plan:
             try:
                 w.prepare_following()
                 w.finish_following()
@@ -80,11 +78,9 @@ class FastReuseTest(unittest.TestCase):
                 start_q_rad=list(start), stages=[dict(target_q_rad=t) for t in targets], blockers=[]
             )
 
-        with (
-            patch.object(f, "vertical_targets", return_value=[[0.2] * 7]),
-            patch.object(f, "offset_target", return_value=[0.3] * 7) as place,
-            patch.object(f, "arm_plan", side_effect=route),
-        ):
+        with patch.object(f, "vertical_targets", return_value=[[0.2] * 7]), \
+            patch.object(f, "offset_target", return_value=[0.3] * 7) as place, \
+            patch.object(f, "arm_plan", side_effect=route):
             prepared = w.build_following([0.1] * 7, held)
         np.testing.assert_allclose(place.call_args.args[2], [0, 0.006, -0.002])
         self.assertEqual(calls[1], ([0.2] * 7, [[0.3] * 7]))
@@ -103,11 +99,9 @@ class FastReuseTest(unittest.TestCase):
                 start_q_rad=list(start), stages=[dict(target_q_rad=t) for t in targets], blockers=[]
             )
 
-        with (
-            cached_screen_geometry(),
-            patch.object(f, "vertical_targets", return_value=[[0.2] * 7]),
-            patch.object(f, "arm_plan", side_effect=route),
-        ):
+        with cached_screen_geometry(), \
+            patch.object(f, "vertical_targets", return_value=[[0.2] * 7]), \
+            patch.object(f, "arm_plan", side_effect=route):
             expected = _screen_cache.get()
             try:
                 w.prepare_following()
@@ -125,10 +119,8 @@ class FastReuseTest(unittest.TestCase):
         w.receipts = {}
         w.unchanged = Mock()
         w.bridge = Mock(return_value={"success": True})
-        with (
-            patch.object(f.common, "new_run", return_value=Path("/unused/run")),
-            patch.object(f, "write_json") as write,
-        ):
+        with patch.object(f.common, "new_run", return_value=Path("/unused/run")), \
+            patch.object(f, "write_json") as write:
             for label, speed in [("approach", 60), ("return_home", 60), ("lower", 30)]:
                 w.issue({"blockers": []}, label)
                 request = write.call_args_list[-1].args[1]
@@ -189,10 +181,8 @@ class FastReuseTest(unittest.TestCase):
         w.issue = Mock()
         w.g["open_targets_0_100"] = [0] * 6
         w.cfg["home"] = "unused"
-        with (
-            patch.object(f, "read_json", return_value={"joints_deg": [0] * 7}),
-            patch.object(f, "arm_plan", return_value={"blockers": []}),
-        ):
+        with patch.object(f, "read_json", return_value={"joints_deg": [0] * 7}), \
+            patch.object(f, "arm_plan", return_value={"blockers": []}):
             w.perform("HOME")
         w.hand.assert_not_called()
         w.move.assert_not_called()
@@ -270,14 +260,12 @@ class FastReuseTest(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as d:
             w.root = Path(d)
-            with (
-                patch.object(f.common, "new_run", return_value=w.root),
-                patch.object(f, "load_batch", return_value=({}, None, image, None)),
-                patch.object(f.common, "camera_transform", return_value=(np.eye(4), True)),
-                patch.object(f, "infer", return_value=([], {})),
-                patch.object(f, "detect", return_value=(geo, None, None)),
-                patch.object(f.cv2, "imwrite") as write,
-            ):
+            with patch.object(f.common, "new_run", return_value=w.root), \
+                patch.object(f, "load_batch", return_value=({}, None, image, None)), \
+                patch.object(f.common, "camera_transform", return_value=(np.eye(4), True)), \
+                patch.object(f, "infer", return_value=([], {})), \
+                patch.object(f, "detect", return_value=(geo, None, None)), \
+                patch.object(f.cv2, "imwrite") as write:
                 w.capture()
             write.assert_not_called()
             self.assertTrue(f.read_json(w.root / "green_scene.json")["valid"])
@@ -298,10 +286,8 @@ class FastReuseTest(unittest.TestCase):
                 start_q_rad=list(start), stages=[dict(target_q_rad=t) for t in targets], blockers=[]
             )
 
-        with (
-            patch.object(f, "vertical_targets", return_value=[[0.2] * 7]),
-            patch.object(f, "arm_plan", side_effect=route),
-        ):
+        with patch.object(f, "vertical_targets", return_value=[[0.2] * 7]), \
+            patch.object(f, "arm_plan", side_effect=route):
             try:
                 w.prepare_following()
                 self.assertTrue(entered.wait(3))

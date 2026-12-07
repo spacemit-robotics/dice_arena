@@ -35,6 +35,7 @@ install(DIRECTORY algorithms calibration DESTINATION ${CMAKE_INSTALL_DATADIR}/di
 install(DIRECTORY tools DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena
     PATTERN "__pycache__" EXCLUDE PATTERN "*.in" EXCLUDE PATTERN "*.cmake.in" EXCLUDE)
 install(PROGRAMS calibrate.sh calibrate_web.sh calibration_web_service.sh
+    cup_shake.sh dice_arena_service.sh
     DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena)
 
 
@@ -48,8 +49,12 @@ install(FILES game/vision/yolov8_objdetect/README.md DESTINATION
 # board OpenCV as the original build did.
 find_path(DICE_SPACEMIT_ORT_ENV spacemit_ort_env.h)
 if(DICE_SPACEMIT_ORT_ENV)
-    if(NOT OpenCV_DIR AND EXISTS /opt/opencv-spacemit/lib/cmake/opencv4)
-        set(OpenCV_DIR /opt/opencv-spacemit/lib/cmake/opencv4)
+    if(NOT OpenCV_DIR)
+        if(EXISTS /opt/opencv-spacemit/lib/cmake/opencv4/OpenCVConfig.cmake)
+            set(OpenCV_DIR /opt/opencv-spacemit/lib/cmake/opencv4)
+        elseif(EXISTS /opt/opencv-spacemit/lib/cmake/opencv5/OpenCVConfig.cmake)
+            set(OpenCV_DIR /opt/opencv-spacemit/lib/cmake/opencv5)
+        endif()
     endif()
     enable_language(CXX)
     add_subdirectory(game/vision/yolov8_objdetect)
@@ -73,11 +78,21 @@ install(FILES LICENSE NOTICE runtime_assets.json DESTINATION ${CMAKE_INSTALL_DAT
 install(DIRECTORY python/spacemit_dice_arena DESTINATION python PATTERN "__pycache__" EXCLUDE)
 install(FILES tests/check_game.py tests/check_runtime.py tests/check_tts_startup.py
     DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena/tests)
+# Remove the generated legacy launcher during upgrades and preserve customized copies.
 file(RELATIVE_PATH COMMAND_PREFIX_FROM_BINDIR "/${CMAKE_INSTALL_BINDIR}" "/")
 set(COMMAND_NAME dice-arena)
 set(COMMAND_MODULE spacemit_dice_arena.operator)
-configure_file(tools/command.in ${CMAKE_CURRENT_BINARY_DIR}/${COMMAND_NAME} @ONLY)
-install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/${COMMAND_NAME} DESTINATION ${CMAKE_INSTALL_BINDIR})
+configure_file(tools/legacy_command.in legacy-dice-arena @ONLY)
+file(SHA256 "${CMAKE_CURRENT_BINARY_DIR}/legacy-dice-arena" legacy_launcher_digest)
+install(CODE "
+    set(legacy \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/dice-arena\")
+    if(EXISTS \"\${legacy}\" AND NOT IS_SYMLINK \"\${legacy}\" AND NOT IS_DIRECTORY \"\${legacy}\")
+        file(SHA256 \"\${legacy}\" installed_launcher_digest)
+        if(installed_launcher_digest STREQUAL \"${legacy_launcher_digest}\")
+            file(REMOVE \"\${legacy}\")
+        endif()
+    endif()
+")
 
 if(BUILD_TESTING)
     # The full Mock integration test runs against the installed manipulation component.
@@ -92,6 +107,8 @@ if(BUILD_TESTING)
     add_test(NAME dice_arena_resources
         COMMAND ${Python3_EXECUTABLE} -m unittest discover
         -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p "test_*assets.py")
+    add_test(NAME dice_arena_service
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service.py)
     add_test(NAME dice_arena_cup_contract
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cup.py)
     set_tests_properties(dice_arena_cup_contract PROPERTIES TIMEOUT 30)

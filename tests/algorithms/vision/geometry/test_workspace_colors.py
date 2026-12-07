@@ -146,10 +146,8 @@ class WorkspaceColorTests(unittest.TestCase):
             "plane_tolerance_mm": 6,
             "green_cup": {"perception": {"workspace": {"color": "green"}}},
         }
-        with (
-            patch.object(planar_scene, "load_batch", return_value=(meta, depth, image, [])),
-            patch.object(planar_scene.common, "camera_transform", return_value=(np.eye(4), True)),
-        ):
+        with patch.object(planar_scene, "load_batch", return_value=(meta, depth, image, [])), \
+            patch.object(planar_scene.common, "camera_transform", return_value=(np.eye(4), True)):
             scene, quality = planar_scene.home_scene(None, cfg)
             self.assertTrue(quality)
             self.assertAlmostEqual(scene["cup_support_base_m"][2], 0.7)

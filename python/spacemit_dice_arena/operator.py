@@ -3,8 +3,10 @@
 """Dice Arena game commands. The game, its models and the video server are installed with the
 SDK."""
 
+import argparse
 import getpass
 import json
+import os
 from pathlib import Path
 import shutil
 import signal
@@ -14,7 +16,7 @@ import sys
 from urllib.parse import quote
 from urllib.request import urlopen
 from spacemit_manipulation.operator_support import Context, argument_parser, run
-from cup_shake.operator import CUP_COMMANDS, add_commands, execute as execute_cup
+from spacemit_dice_arena.service import manage
 
 VIDEO_PORTS = (8554, 8889)  # RTSP from the dice recognition, WebRTC to the browser (mediamtx.yml).
 COMPONENT_ACTIONS = (
@@ -80,10 +82,14 @@ def component(context, args):
 
 
 def serve(context, args):
+    if args.managed and os.getsid(0) != os.getpid():
+        raise RuntimeError("start the detached service with `bash dice_arena_service.sh start`")
     game = context.data("dice_arena") / "game"
     application = context.local("cup_application.json")
     if not application.is_file():
-        raise FileNotFoundError(f"{application} not found; generate it with `dice-arena configure`")
+        raise FileNotFoundError(
+            f"{application} not found; generate it with `bash cup_shake.sh configure`"
+        )
     if not (game / "vision/yolov8_objdetect/bin/yolov8_camera").is_file():
         raise FileNotFoundError(
             "dice recognition (yolov8_camera) is not built; build dice_arena with mm on the K3"
@@ -111,18 +117,23 @@ def serve(context, args):
     print(f"game configuration: {config}", flush=True)
     environment = game_environment(context, runtime, config)
     mediamtx = context.data("dice_arena") / "mediamtx"
-    with (runtime / "mediamtx.log").open("ab") as log:
-        video = subprocess.Popen(
-            [str(mediamtx / "mediamtx"), str(mediamtx / "mediamtx.yml")],
-            cwd=runtime,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
+    control = [sys.executable, str(game / "backend/componentctl.py"), "--game", "dice"]
+    if args.managed:
+        # Before the backend exists, interrupt the detached session like a terminal Ctrl+C.
+        signal.signal(signal.SIGTERM, lambda *_: os.killpg(os.getpgrp(), signal.SIGINT))
+    video = None
+    providers = []
     try:
+        with (runtime / "mediamtx.log").open("ab") as log:
+            video = subprocess.Popen(
+                [str(mediamtx / "mediamtx"), str(mediamtx / "mediamtx.yml")],
+                cwd=runtime,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
         # The voice before the game: every TTS provider the game references is started (the local
         # MOSS-TTS daemon loads its models, then stays running for the next serve); remote-only
         # ones have nothing to start. One that fails leaves a warning.
-        control = [sys.executable, str(game / "backend/componentctl.py"), "--game", "dice"]
         referenced = subprocess.run(
             control + ["referenced", "tts"],
             cwd=game,
@@ -131,7 +142,8 @@ def serve(context, args):
             text=True,
             check=False,
         )
-        for provider in referenced.stdout.split():
+        providers = referenced.stdout.split()
+        for provider in providers:
             if subprocess.run(
                 control + ["start", provider], cwd=game, env=environment, check=False
             ).returncode:
@@ -158,29 +170,33 @@ def serve(context, args):
             except KeyboardInterrupt:
                 continue
     finally:
-        video.terminate()
-        try:
-            video.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            video.kill()
+        if video is not None:
+            video.terminate()
+            try:
+                video.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                video.kill()
+                video.wait()
+        if args.managed and "tts_moss_nano" in providers:
+            subprocess.run(
+                control + ["stop", "tts_moss_nano"], cwd=game, env=environment, check=False
+            )
 
 
 def main():
     parser = argument_parser(__doc__)
-    parser.add_argument(
-        "--source", help="grasp algorithm root (default: installed application resources)"
-    )
     commands = parser.add_subparsers(dest="operation", required=True)
-    serve_command = commands.add_parser(
-        "serve", help="start the video server and the game; Ctrl+C stops both"
-    )
-    serve_command.add_argument(
-        "--host",
-        default="0.0.0.0",
-        help="listen address (default: every interface)",
-    )
-    serve_command.add_argument("--port", type=int, default=8080)
-    for name in ("status", "events"):
+    foreground = commands.add_parser("run", help="run the game in the foreground")
+    foreground.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
+    background = commands.add_parser("start", help="start the game in the background")
+    stop = commands.add_parser("stop", help="stop the background game")
+    status = commands.add_parser("status", help="show the background game's status and log path")
+    for command in (foreground, background):
+        command.add_argument("--host", default="0.0.0.0", help="listen address (default: all)")
+        command.add_argument("--port", type=int, default=8080)
+    for command in (background, stop, status):
+        command.add_argument("--json", action="store_true", help="输出 JSON 状态")
+    for name in ("health", "events"):
         command = commands.add_parser(name)
         command.add_argument("--url", default="http://127.0.0.1:8080")
         if name == "events":
@@ -206,24 +222,22 @@ def main():
         "provider", nargs="?", help="component id, or slot for *selected"
     )
     component_command.add_argument("--game", default="dice")
-    add_commands(commands)
     args = parser.parse_args()
     context = Context(args)
-    if args.operation in CUP_COMMANDS:
-        execute_cup(context, args)
-        return 0
-    if args.operation == "serve":
+    if args.operation in ("start", "stop", "status"):
+        return manage(context, args)
+    if args.operation == "run":
         return serve(context, args)
     if args.operation == "component":
         return component(context, args)
-    if args.operation in ("status", "events"):
+    if args.operation in ("health", "events"):
         suffix = (
             "/api/health"
-            if args.operation == "status"
+            if args.operation == "health"
             else ("/api/game/rounds/" + quote(args.round_id, safe="") + "/stream")
         )
         with urlopen(args.url.rstrip("/") + suffix, timeout=30) as response:
-            if args.operation == "status":
+            if args.operation == "health":
                 print(json.dumps(json.load(response), ensure_ascii=False, indent=2))
             else:
                 for line in response:

@@ -42,10 +42,8 @@ class ReprocessDimensionsTests(unittest.TestCase):
         )[0]
         ids = np.arange(12).reshape(-1, 1)
         image = np.zeros((480, 640, 3), np.uint8)
-        with (
-            patch("cv2.aruco.detectMarkers", return_value=([], ids, [])),
-            patch("cv2.aruco.interpolateCornersCharuco", return_value=(12, pixels, ids)),
-        ):
+        with patch("cv2.aruco.detectMarkers", return_value=([], ids, [])), \
+            patch("cv2.aruco.interpolateCornersCharuco", return_value=(12, pixels, ids)):
             actual, quality, _, _ = measured_observation(
                 image, detector, camera_matrix, dist_coeffs, width_m, height_m
             )

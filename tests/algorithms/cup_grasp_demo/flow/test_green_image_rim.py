@@ -125,11 +125,9 @@ class ImageRimTest(unittest.TestCase):
 
         calls = []
         fake = SimpleNamespace(capture=lambda: calls.append("capture"))
-        with (
-            TemporaryDirectory() as d,
-            patch.object(green_pipeline, "Workflow", return_value=fake),
-            patch.object(debug, "bridge", side_effect=AssertionError("CAN must not be used")),
-        ):
+        with TemporaryDirectory() as d, \
+            patch.object(green_pipeline, "Workflow", return_value=fake), \
+            patch.object(debug, "bridge", side_effect=AssertionError("CAN must not be used")):
             self.assertEqual(
                 debug.main(
                     [
@@ -158,21 +156,19 @@ class ImageRimTest(unittest.TestCase):
             flow.g = flow.cfg["green_cup"]
             flow.tcp = np.eye(4)
             flow.args = SimpleNamespace(show=False, mode="fast")
-            with (
-                patch.object(flowmod.common, "capture_rgbd"),
+            with patch.object(flowmod.common, "capture_rgbd"), \
                 patch.object(
-                    flowmod,
-                    "load_batch",
-                    side_effect=lambda p: (
-                        self.meta,
-                        self.depth,
-                        self.image.copy(),
-                        [],
-                    ),
-                ),
-                patch.object(flowmod.common, "camera_transform", return_value=(np.eye(4), True)),
-                patch.object(flowmod, "infer", return_value=(self.instances, {})),
-            ):
+                        flowmod,
+                        "load_batch",
+                        side_effect=lambda p: (
+                            self.meta,
+                            self.depth,
+                            self.image.copy(),
+                            [],
+                        ),
+                    ), \
+                patch.object(flowmod.common, "camera_transform", return_value=(np.eye(4), True)), \
+                patch.object(flowmod, "infer", return_value=(self.instances, {})):
                 flow.capture()
                 self.assertTrue(json.loads((flow.root / "green_scene.json").read_text())["valid"])
                 flow.capture()

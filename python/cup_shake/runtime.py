@@ -63,7 +63,7 @@ class CupApplication:
         if self.config["schema_version"] != 3:  # Version 3: hand poses come from the planner.
             raise ValueError(
                 "cup application configuration needs schema_version 3; "
-                "move it aside and generate a new one with `dice-arena configure`"
+                "move it aside and generate a new one with `bash cup_shake.sh configure`"
             )
         fixture = self.config["planner"].get("type") == "fixture"
         hand_fields = {name for name in HAND_FIELDS if name in self.config}
@@ -371,7 +371,7 @@ class CupApplication:
                 detail = f"; {record['reason']}" if record.get("reason") else ""
                 raise RuntimeError(
                     f"task state {record['state']} needs the operator{detail}. Inspect the arm, "
-                    "hand and cup, then run `dice-arena reset` and start the program again"
+                    "hand and cup, then run `bash cup_shake.sh reset` and start the program again"
                 )
             self._check(deadline, is_cancelled)
             if command == "query_pose" or (

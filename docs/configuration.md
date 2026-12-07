@@ -4,7 +4,7 @@
 
 ## 1. 应用配置
 
-`SITE/cup_application.json` 由 `dice-arena configure` 生成，`CupApplication` 读取。未知字段一律拒绝。
+`SITE/cup_application.json` 由 `bash cup_shake.sh configure` 生成，`CupApplication` 读取。未知字段一律拒绝。
 
 | 字段 | 默认 / 含义 |
 | --- | --- |
@@ -34,7 +34,7 @@
 | 抬杯 | 同上，速度为 `fast_speed_percent`（30%），抬起高度为 `lift_mm` |
 | 摇杯 | 按 `joint_test_config`（`configs/actions/joint_shake.json`）配方执行：关节、幅度、速度、加速度、周期数，200 Hz 混合指令 |
 | 放杯 | `lower_command_mode: controller_endpoint`：控制器规划的点位运动，速度 100%；偏差超过 0.5° 期间每 50 ms 重发同一目标，连续两次反馈在 0.5° 内即张开手部；到位偏差超过 `place_arrival_tolerance_mm` 时，按 `precision_error_action` 记录或中止 |
-| 手指 | `grip_targets_0_100` / `open_targets_0_100`，时长为 `fast_finger_duration_s`；使用灵巧手刻度（`0` 为张开，`100` 为闭合），应用连接时换算为 `0` 闭合、`1` 张开 |
+| 手指 | `grip_targets_0_100` / `open_targets_0_100`，默认值在抓杯策略 `vision/strategy/green_cup.json`，可在 `green_cup.json` 中覆盖；张开手型须全为 `0`。时长为 `fast_finger_duration_s`。使用灵巧手刻度（`0` 为张开，`100` 为闭合），应用连接时换算为 `0` 闭合、`1` 张开 |
 
 - 接近、抬杯、摇杯和返回 HOME 发送完最后一条指令即进入下一阶段，机械臂可继续完成上一阶段的运动。
 - 放杯在 0.5° 内即张开手部。
@@ -59,23 +59,23 @@
 - **失败与锁定**：
   - 动作发出前失败（如未识别到杯子、命令被拒绝或开始前取消）不改变任务状态，可以直接重试；
   - 动作发出后失败，任务进入故障锁定，并把任务状态记录到 `state_file`；
-  - 程序重启后仍拒绝运动，直到现场操作人员检查机械臂、灵巧手和杯子，并执行 `dice-arena reset` 清除记录。
+  - 程序重启后仍拒绝运动，直到现场操作人员检查机械臂、灵巧手和杯子，并执行 `bash cup_shake.sh reset` 清除记录。
 - **人工持物确认**：`grip_confirmation: operator` 时，真机抬杯前要求持物确认，确认内容包含本次 token、操作人员和时间戳。`physical_grip_verified` 始终为 `false`。
 - **结果手势**：`gesture:win`、`gesture:lose`、`gesture:draw` 分别执行 `configs/actions/gestures/result_feedback.json` 中的 `yeah`、`thumbs-up`、`tie`。
   机械臂以配方速度沿五次曲线移到手势姿态，从第一条机械臂指令起按配方发出手指动作；完成后保持该姿态，由随后的 `ensure_home` 返回 HOME。
 
 ## 4. 操作命令
 
-命令入口为 `dice-arena`。现场目录默认为 `~/.local/share/spacemit-manipulation/site/`，算法与模型随应用安装在 `share/dice_arena/algorithms/`。
+在应用目录执行 `bash cup_shake.sh <操作>`。现场目录默认为 `~/.local/share/spacemit-manipulation/site/`，算法与模型随应用安装在 `share/dice_arena/algorithms/`。
 
 | 命令 | 行为 |
 | --- | --- |
-| `dice-arena configure` | 离线生成 `cup_application.json`；算法配置使用 `SITE/green_cup.json`（由 `calibrate.sh apply` 创建） |
-| `dice-arena inspect` | 连接并读取设备，不运动 |
-| `dice-arena home` | 机械臂以 100% 速度沿五次曲线返回 HOME，同时张开手部；先做桌面碰撞检查，不启动相机 |
-| `dice-arena cycle` | 执行一次抓杯、摇杯和放杯；`operator` 确认模式下，手部闭合后输入 `CONFIRM`，`--operator NAME` 记录确认人（默认为当前登录用户） |
-| `dice-arena reset` | 现场处理完毕后清除 `state_file` 中的任务状态记录；不连接设备、不运动 |
-| `dice-arena mock` | 用 Mock 设备执行一次抓杯、摇杯和放杯，不连接硬件 |
+| `bash cup_shake.sh configure` | 离线生成 `cup_application.json`；算法配置使用 `SITE/green_cup.json`（由 `calibrate.sh apply` 创建） |
+| `bash cup_shake.sh inspect` | 连接并读取设备，不运动 |
+| `bash cup_shake.sh home` | 机械臂以 100% 速度沿五次曲线返回 HOME，同时张开手部；先做桌面碰撞检查，不启动相机 |
+| `bash cup_shake.sh cycle` | 执行一次抓杯、摇杯和放杯；`operator` 确认模式下，手部闭合后输入 `CONFIRM`，`--operator NAME` 记录确认人（默认为当前登录用户） |
+| `bash cup_shake.sh reset` | 现场处理完毕后清除 `state_file` 中的任务状态记录；不连接设备、不运动 |
+| `bash cup_shake.sh mock` | 用 Mock 设备执行一次抓杯、摇杯和放杯，不连接硬件 |
 
 - `--site` 和 `--source` 写在子命令之前。
 - `configure` 不覆盖已有文件；安装不覆盖 `SITE` 中的配置和标定数据。

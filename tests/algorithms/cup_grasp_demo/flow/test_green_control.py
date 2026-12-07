@@ -95,18 +95,16 @@ class ControlSessionTest(unittest.TestCase):
             registry = Mock(errors=[])
             registry.names.return_value = ["home", "yeah"]
             registry.recipe.return_value = recipe
-            with (
-                patch("scripts.action_registry.load_registry", return_value=registry),
+            with patch("scripts.action_registry.load_registry", return_value=registry), \
                 patch(
-                    "cup_grasp_demo.flow.core.read_json",
-                    side_effect=[
-                        dict(calibration_sha256="hash", scene={}),
-                        dict(joints_deg=[0] * 7),
-                    ],
-                ),
-                patch("cup_grasp_demo.flow.core.digest", return_value="hash"),
-                patch("scripts.result_feedback.execute_recipe") as execute,
-            ):
+                        "cup_grasp_demo.flow.core.read_json",
+                        side_effect=[
+                            dict(calibration_sha256="hash", scene={}),
+                            dict(joints_deg=[0] * 7),
+                        ],
+                    ), \
+                patch("cup_grasp_demo.flow.core.digest", return_value="hash"), \
+                patch("scripts.result_feedback.execute_recipe") as execute:
                 names, run = control.build_action_runtime(flow, io.StringIO())
                 self.assertEqual(names, ["home", "yeah"])
                 run("home")
@@ -124,14 +122,12 @@ class ControlSessionTest(unittest.TestCase):
             registry = Mock(errors=[])
             registry.names.return_value = ["yeah"]
             diagnostic = io.StringIO()
-            with (
-                patch("scripts.action_registry.load_registry", return_value=registry),
+            with patch("scripts.action_registry.load_registry", return_value=registry), \
                 patch(
-                    "cup_grasp_demo.flow.core.read_json",
-                    side_effect=[dict(calibration_sha256="hash", scene={})],
-                ),
-                patch("cup_grasp_demo.flow.core.digest", return_value="hash"),
-            ):
+                        "cup_grasp_demo.flow.core.read_json",
+                        side_effect=[dict(calibration_sha256="hash", scene={})],
+                    ), \
+                patch("cup_grasp_demo.flow.core.digest", return_value="hash"):
                 names, _ = control.build_action_runtime(flow, diagnostic)
             self.assertEqual(names, ["yeah"])
             self.assertIn("缺少 home", diagnostic.getvalue())
@@ -151,17 +147,15 @@ class ControlSessionTest(unittest.TestCase):
             registry.names.return_value = ["home"]
             registry.recipe.return_value = recipe
             diagnostic = io.StringIO()
-            with (
-                patch("scripts.action_registry.load_registry", return_value=registry),
+            with patch("scripts.action_registry.load_registry", return_value=registry), \
                 patch(
-                    "cup_grasp_demo.flow.core.read_json",
-                    side_effect=[
-                        dict(calibration_sha256="hash", scene={}),
-                        dict(joints_deg=[0] * 7),
-                    ],
-                ),
-                patch("cup_grasp_demo.flow.core.digest", return_value="hash"),
-            ):
+                        "cup_grasp_demo.flow.core.read_json",
+                        side_effect=[
+                            dict(calibration_sha256="hash", scene={}),
+                            dict(joints_deg=[0] * 7),
+                        ],
+                    ), \
+                patch("cup_grasp_demo.flow.core.digest", return_value="hash"):
                 _, _ = control.build_action_runtime(flow, diagnostic)
             self.assertIn("joints_deg 不一致", diagnostic.getvalue())
 
@@ -337,12 +331,10 @@ class ControlSessionTest(unittest.TestCase):
                     outgoing,
                     io.StringIO(),
                 )
-                with (
-                    patch(
+                with patch(
                         "cup_grasp_demo.flow.core.read_json", return_value=dict(joints_deg=home_deg)
-                    ),
-                    patch("cup_grasp_demo.flow.debug.new_run", return_value=Path(tmp) / "pose_run"),
-                ):
+                    ), \
+                    patch("cup_grasp_demo.flow.debug.new_run", return_value=Path(tmp) / "pose_run"):
                     self.assertEqual(server.serve(), 0)
                 pose = next(x for x in events(outgoing) if x["event"] == "pose")
                 self.assertEqual(pose["at_home"], expect_home)
@@ -359,10 +351,8 @@ class ControlSessionTest(unittest.TestCase):
                 outgoing,
                 io.StringIO(),
             )
-            with (
-                patch("cup_grasp_demo.flow.core.read_json", return_value=dict(joints_deg=home_deg)),
-                patch("cup_grasp_demo.flow.debug.new_run", return_value=Path(tmp) / "pose_run"),
-            ):
+            with patch("cup_grasp_demo.flow.core.read_json", return_value=dict(joints_deg=home_deg)), \
+                patch("cup_grasp_demo.flow.debug.new_run", return_value=Path(tmp) / "pose_run"):
                 self.assertEqual(server.serve(), 0)
             rejected = next(x for x in events(outgoing) if x["event"] == "rejected")
             self.assertEqual(rejected["code"], "pose_unavailable")
@@ -634,10 +624,8 @@ class ControlSessionTest(unittest.TestCase):
             flow = self.fake_flow()
             flow.g = {"installation_requires_calibration": False, "hot_reload": False}
             output = io.StringIO()
-            with (
-                patch.object(control, "Workflow", return_value=flow) as factory,
-                patch.object(control, "cached_screen_geometry", return_value=nullcontext()),
-            ):
+            with patch.object(control, "Workflow", return_value=flow) as factory, \
+                patch.object(control, "cached_screen_geometry", return_value=nullcontext()):
                 self.assertEqual(
                     control.run(
                         args,

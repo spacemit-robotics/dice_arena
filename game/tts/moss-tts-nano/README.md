@@ -16,19 +16,19 @@
 | `SHA256SUMS` | 模型文件摘要 | 随源码提供 |
 
 - 运行依赖 `python3-spacemit-ort`、`spacemit-onnxruntime`、`python3-sentencepiece` 和 `python3-soundfile`，由 `mm` 按 `package.xml` 提示安装。
-- 由 `dice-arena` 启动时，合成输出写入 `SITE/dice_arena/moss-tts-outputs/`，不写入安装目录。
+- 由游戏服务启动时，合成输出写入 `SITE/dice_arena/moss-tts-outputs/`，不写入安装目录。
 
 ## 管理命令
 
-在 SDK 根目录执行 `source build/envsetup.sh` 后：
+在应用目录 `application/native/dice_arena` 下执行：
 
 ```bash
-dice-arena component start tts_moss_nano
-dice-arena component health tts_moss_nano
-dice-arena component stop tts_moss_nano
+bash dice_arena_service.sh component start tts_moss_nano
+bash dice_arena_service.sh component health tts_moss_nano
+bash dice_arena_service.sh component stop tts_moss_nano
 ```
 
-`dice-arena serve` 启动游戏前会自动启动语音服务，通常无需手动执行 `start`。
+`bash dice_arena_service.sh run` 启动游戏前会自动启动语音服务，通常无需手动执行 `start`。
 
 ## 配置
 

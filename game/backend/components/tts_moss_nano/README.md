@@ -19,8 +19,8 @@
 ## 运行方式
 
 - 全局配置 `providers.tts_local` 为 `tts_moss_nano` 时使用本组件（默认）。
-- `dice-arena serve` 启动游戏前执行 `scripts/start_tts.sh`：启动语音服务，等待模型加载与预热完成，最长 `startup.start_timeout_seconds`。启动失败时输出 `warning: TTS provider tts_moss_nano is unavailable`，游戏照常运行但无法播报合成台词。
-- 语音服务独立于游戏进程。Ctrl+C 停止游戏后语音服务保留，下次 `dice-arena serve` 直接复用；服务端口（默认 18082）被其他安装的语音服务占用时，`dice-arena serve` 拒绝启动。
+- `bash dice_arena_service.sh run` 启动游戏前执行 `scripts/start_tts.sh`：启动语音服务，等待模型加载与预热完成，最长 `startup.start_timeout_seconds`。启动失败时输出 `warning: TTS provider tts_moss_nano is unavailable`，游戏照常运行但无法播报合成台词。
+- 语音服务独立于游戏进程。Ctrl+C 停止游戏后语音服务保留，下次 `bash dice_arena_service.sh run` 直接复用；服务端口（默认 18082）被其他安装的语音服务占用时，`bash dice_arena_service.sh run` 拒绝启动。
 - 运行文件位于 `SITE/dice_arena/`（`SITE` 默认为 `~/.local/share/spacemit-manipulation/site/`）：
 
 | 文件 | 内容 |
@@ -45,21 +45,21 @@ cd application/native/dice_arena
 mm
 ```
 
-在运行 `dice-arena serve` 的终端按 Ctrl+C 停止游戏，然后停止语音服务并重新启动游戏：
+在运行 `bash dice_arena_service.sh run` 的终端按 Ctrl+C 停止游戏，然后停止语音服务并重新启动游戏：
 
 ```bash
-dice-arena component stop tts_moss_nano
-dice-arena serve
+bash dice_arena_service.sh component stop tts_moss_nano
+bash dice_arena_service.sh run
 ```
 
 - 停止成功时输出 `MOSS-TTS bridge stopped: pid=...`；服务未运行时输出 `MOSS-TTS bridge is not running`。
-- `dice-arena serve` 按新配置启动语音服务，启动进度输出到终端，详细日志见 `moss-tts-18082.log`。
+- `bash dice_arena_service.sh run` 按新配置启动语音服务，启动进度输出到终端，详细日志见 `moss-tts-18082.log`。
 
 ## 状态检查
 
 ```bash
 curl -s http://127.0.0.1:18082/health
-dice-arena component health tts_moss_nano
+bash dice_arena_service.sh component health tts_moss_nano
 tail -f ~/.local/share/spacemit-manipulation/site/dice_arena/moss-tts-18082.log
 ```
 

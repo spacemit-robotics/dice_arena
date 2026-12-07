@@ -113,10 +113,8 @@ def check(game):
         (PermissionError(errno.EACCES, "permission denied"), 126),
         (FileNotFoundError(errno.ENOENT, "file not found"), 127),
     ):
-        with (
-            patch.object(control.subprocess, "run", side_effect=error),
-            contextlib.redirect_stderr(io.StringIO()) as diagnostic,
-        ):
+        with patch.object(control.subprocess, "run", side_effect=error), \
+            contextlib.redirect_stderr(io.StringIO()) as diagnostic:
             assert control._run_lifecycle(["unavailable"], "tts_moss_nano", "start") == expected
         assert "cannot start" in diagnostic.getvalue() and "Traceback" not in diagnostic.getvalue()
     spec = importlib.util.spec_from_file_location(
@@ -124,11 +122,9 @@ def check(game):
     )
     daemon = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(daemon)  # Imports the bridge only, never its model or server.
-    with (
-        tempfile.TemporaryDirectory(prefix="dice-tts-layout-") as temporary,
-        patch.dict(os.environ),
-        patch.object(sys, "path", list(sys.path)),
-    ):
+    with tempfile.TemporaryDirectory(prefix="dice-tts-layout-") as temporary, \
+        patch.dict(os.environ), \
+        patch.object(sys, "path", list(sys.path)):
         root = Path(temporary)
         (root / "src").mkdir()
         runtime = SimpleNamespace(

@@ -107,15 +107,13 @@ class StereoContrastTests(unittest.TestCase):
         for raw, expected in (({}, 0.3), ({"opening_value_quantile": 0.5}, 0.5)):
             opts = dict(min_area_px=10, image_rim=raw)
             diagnostics = {}
-            with (
-                patch(
+            with patch(
                     "vision.geometry.circle_rim.resolve_table",
                     return_value=(None, None, None, None, "calibrated"),
-                ),
+                ), \
                 patch(
-                    "vision.geometry.circle_rim.image_contour", side_effect=ValueError("no contour")
-                ) as contour,
-            ):
+                        "vision.geometry.circle_rim.image_contour", side_effect=ValueError("no contour")
+                    ) as contour:
                 with self.assertRaisesRegex(ValueError, "No complete image contour"):
                     detect_stereo(
                         None,

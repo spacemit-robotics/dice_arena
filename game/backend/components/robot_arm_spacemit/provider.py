@@ -26,8 +26,7 @@ class SpacemitRobotProvider(RobotProvider):
 
     def __init__(self, manifest=None):
         super().__init__(manifest)
-        # The site's cup application (`dice-arena configure`); `dice-arena serve` passes it
-        # explicitly.
+        # The game service passes the site's cup application explicitly.
         application = Path(
             os.environ.get("SPACEMIT_CUP_APPLICATION")
             or Path(default_site()) / "cup_application.json"

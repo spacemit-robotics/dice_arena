@@ -36,10 +36,8 @@ class HandCANTests(unittest.TestCase):
         if hand_tolerance is not None:
             cfg["green_cup"]["hand_start_tolerance_deg"] = hand_tolerance
         result = {}
-        with (
-            patch.object(m, "send_closure", return_value={}) as send,
-            patch.object(m.time, "monotonic", side_effect=[0, 3]),
-        ):
+        with patch.object(m, "send_closure", return_value={}) as send, \
+            patch.object(m.time, "monotonic", side_effect=[0, 3]):
             try:
                 m.execute(
                     dict(target_0_100=[0] * 6, start_q_rad=[0] * 7),

@@ -7,6 +7,10 @@
 #include "control_protocol.h"
 
 #include <opencv2/core.hpp>
+#include <opencv2/core/version.hpp>
+#if CV_VERSION_MAJOR >= 5
+#include <opencv2/geometry.hpp>
+#endif
 #include <opencv2/highgui.hpp>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/imgcodecs.hpp>
@@ -94,11 +98,11 @@ public:
     // Return the newest pending item and discard any older pending items.
     // This is the low-latency policy for an inference/display consumer.
     bool popLatest(std::shared_ptr<T>& value, const std::atomic<bool>& abort,
-                   bool prebuffer = false, size_t prebuffer_count = 1) {
+                    bool prebuffer = false, size_t prebuffer_count = 1) {
         std::unique_lock<std::mutex> lock(mutex_);
         auto ready = [&] {
             return closed_ || abort.load() || g_signal_stop != 0 ||
-                   (!queue_.empty() && (!prebuffer || queue_.size() >= prebuffer_count));
+                    (!queue_.empty() && (!prebuffer || queue_.size() >= prebuffer_count));
         };
         // Poll periodically so Ctrl-C can be observed even while a stage is
         // waiting for a frame. A signal handler cannot safely notify this CV;
@@ -286,7 +290,7 @@ static bool read_config_bool(const cv::FileNode& root, const char* key, bool& va
         std::string text;
         node >> text;
         std::transform(text.begin(), text.end(), text.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (text == "true" || text == "1") {
             value = true;
             return true;
@@ -332,7 +336,7 @@ static bool load_config(const std::string& path, Args& a) {
                 a.device.clear();
             } else {
                 std::cerr << "config camera must be a device path string such as /dev/video1 "
-                             "or a numeric camera index\n";
+                            "or a numeric camera index\n";
                 return false;
             }
         }
@@ -420,11 +424,11 @@ static void usage(const char* exe) {
             << "  --dump-input PATH  dump first preprocessed tensor as float32\n"
             << "  --yolov8           enable YOLO preprocessing/inference\n"
             << "  --no-yolov8        bypass preprocessing/inference and display camera frames "
-               "only\n"
+                "only\n"
             << "  --self-test        initialize OpenCL GPU and model, run one inference\n"
             << "  --image PATH       run the scene divider detector on one image and print JSON "
-               "(no camera)\n"
-            << "  --rtsp             publish H.264 to RTSP server with SpacemiT VPU\n"
+                "(no camera)\n"
+            << "  --rtsp             publish H.264 to RTSP server with SpaceMIT VPU\n"
             << "  --event-fd FD      write structured JSONL events to an inherited FD\n"
             << "  --control-fd FD    read vision-control-v1 JSONL commands from an inherited FD\n"
             << "  --snapshot-dir PATH save stable-frame JPEG snapshots under PATH\n"
@@ -484,7 +488,7 @@ static bool validate_args(Args& a) {
                 ++count;
             else if (c < '0' || c > '9') {
                 std::cerr << "--ep-affinity must be a semicolon-separated list of core IDs, "
-                             "for example 14;15\n";
+                            "for example 14;15\n";
                 return false;
             }
         }
@@ -495,7 +499,7 @@ static bool validate_args(Args& a) {
         }
         if (count != static_cast<std::size_t>(a.intra_threads)) {
             std::cerr << "--ep-affinity contains " << count << " core IDs, but --intra-threads is "
-                      << a.intra_threads << "; the counts must match\n";
+                        << a.intra_threads << "; the counts must match\n";
             return false;
         }
     }
@@ -600,7 +604,7 @@ static bool parse(int argc, char** argv, Args& a) {
 
 static std::string control_command_name(const std::string& json) {
     for (const char* command :
-         {"START_ADJUDICATION", "STOP_ADJUDICATION", "FINAL_RESULT", "CANCEL"}) {
+        {"START_ADJUDICATION", "STOP_ADJUDICATION", "FINAL_RESULT", "CANCEL"}) {
         if (json.find(std::string("\"command\":\"") + command + "\"") != std::string::npos ||
             json.find(std::string("\"command\": \"") + command + "\"") != std::string::npos) {
             return command;
@@ -693,33 +697,33 @@ static std::string save_diagnostic_snapshot(const Args& args, const cv::Mat& bgr
 }
 
 static void emit_observation(const Args& args, const InferenceResult& item,
-                             const std::string& snapshot_path,
-                             const DividerLine* divider_assist = nullptr,
-                             const char* event_name = "observation", bool stable = true) {
+                            const std::string& snapshot_path,
+                            const DividerLine* divider_assist = nullptr,
+                            const char* event_name = "observation", bool stable = true) {
     std::ostringstream event;
     event << "{\"event\":\"" << event_name << "\",\"view_id\":\"" << json_escape(args.view_id)
-          << "\",\"frame_id\":" << item.id << ",\"stable\":" << (stable ? "true" : "false")
-          << ",\"width\":" << item.width << ",\"height\":" << item.height;
+            << "\",\"frame_id\":" << item.id << ",\"stable\":" << (stable ? "true" : "false")
+            << ",\"width\":" << item.width << ",\"height\":" << item.height;
     if (!snapshot_path.empty()) {
         event << ",\"snapshot\":{\"format\":\"image/jpeg\",\"path\":\""
-              << json_escape(snapshot_path) << "\"}";
+                << json_escape(snapshot_path) << "\"}";
     }
     if (divider_assist) {
         event << ",\"divider\":{\"found\":" << (divider_assist->valid ? "true" : "false")
-              << ",\"horizontal\":" << (divider_assist->horizontal ? "true" : "false")
-              << ",\"point\":[" << divider_assist->point.x << "," << divider_assist->point.y << "]"
-              << ",\"direction\":[" << divider_assist->direction.x << ","
-              << divider_assist->direction.y << "]"
-              << ",\"normal\":[" << divider_assist->normal.x << "," << divider_assist->normal.y
-              << "]}";
+                << ",\"horizontal\":" << (divider_assist->horizontal ? "true" : "false")
+                << ",\"point\":[" << divider_assist->point.x << "," << divider_assist->point.y << "]"
+                << ",\"direction\":[" << divider_assist->direction.x << ","
+                << divider_assist->direction.y << "]"
+                << ",\"normal\":[" << divider_assist->normal.x << "," << divider_assist->normal.y
+                << "]}";
     }
     event << ",\"detections\":[";
     for (size_t i = 0; i < item.detections.size(); ++i) {
         if (i) event << ',';
         const auto& d = item.detections[i];
         event << "{\"class_id\":" << d.class_id << ",\"label\":\"class_" << d.class_id
-              << "\",\"confidence\":" << std::fixed << std::setprecision(4) << d.confidence
-              << ",\"bbox\":[" << d.x1 << ',' << d.y1 << ',' << d.x2 << ',' << d.y2 << "]}";
+                << "\",\"confidence\":" << std::fixed << std::setprecision(4) << d.confidence
+                << ",\"bbox\":[" << d.x1 << ',' << d.y1 << ',' << d.x2 << ',' << d.y2 << "]}";
     }
     event << "]}";
     emit_event(event.str());
@@ -757,25 +761,25 @@ static const std::array<cv::Scalar, 6> kClassColors = {
 
 static bool is_tcm_resource_error(const std::string& message) {
     return message.find("tcm buffer acquire failed") != std::string::npos ||
-           message.find("tcm buffer release failed") != std::string::npos ||
-           message.find("wait tcm buffer failed") != std::string::npos;
+            message.find("tcm buffer release failed") != std::string::npos ||
+            message.find("wait tcm buffer failed") != std::string::npos;
 }
 
 static void print_tcm_resource_hint(const std::string& message, const std::string& ep_affinity) {
     std::cerr << "SpaceMIT EP TCM resource error: " << message << "\n"
-              << "The requested EP affinity ("
-              << (ep_affinity.empty() ? "runtime default" : ep_affinity)
-              << ") does not directly identify the internal TCM block. "
-              << "Another EP process or stale runtime state may still own the TCM. "
-              << "Check owners with `spacemit-tcm-smi -i`; only when no EP process "
-              << "is running, clear stale blocks with `spacemit-tcm-smi -c`.\n";
+                << "The requested EP affinity ("
+                << (ep_affinity.empty() ? "runtime default" : ep_affinity)
+                << ") does not directly identify the internal TCM block. "
+                << "Another EP process or stale runtime state may still own the TCM. "
+                << "Check owners with `spacemit-tcm-smi -i`; only when no EP process "
+                << "is running, clear stale blocks with `spacemit-tcm-smi -c`.\n";
 }
 
 static void draw_detections(cv::Mat& bgr, const std::vector<Detection>& ds) {
     for (const auto& d : ds) {
         cv::Rect r(static_cast<int>(d.x1), static_cast<int>(d.y1),
-                   std::max(1, static_cast<int>(d.x2 - d.x1)),
-                   std::max(1, static_cast<int>(d.y2 - d.y1)));
+                    std::max(1, static_cast<int>(d.x2 - d.x1)),
+                    std::max(1, static_cast<int>(d.y2 - d.y1)));
         const size_t class_index =
                 static_cast<size_t>(std::max(0, d.class_id)) % kClassColors.size();
         const cv::Scalar& color = kClassColors[class_index];
@@ -788,7 +792,7 @@ static void draw_detections(cv::Mat& bgr, const std::vector<Detection>& ds) {
         const int label_top = std::max(0, r.y - size.height - baseline - 8);
         const int label_bottom = std::max(size.height + baseline + 2, r.y);
         cv::rectangle(bgr, cv::Point(r.x, label_top), cv::Point(r.x + size.width + 6, label_bottom),
-                      color, cv::FILLED);
+                        color, cv::FILLED);
 
         // Pick a contrasting label color based on the palette luminance.
         const int brightness =
@@ -955,7 +959,7 @@ static float detect_warm_cool_vertical_boundary(const cv::Mat& bgr, bool green_g
     for (int y = 0; y < height; ++y) {
         std::vector<float> left(channel_diff.ptr<float>(y), channel_diff.ptr<float>(y) + half);
         std::vector<float> right(channel_diff.ptr<float>(y) + half,
-                                 channel_diff.ptr<float>(y) + width);
+                                channel_diff.ptr<float>(y) + width);
         std::nth_element(left.begin(), left.begin() + left.size() / 2, left.end());
         std::nth_element(right.begin(), right.begin() + right.size() / 2, right.end());
         const float left_median = left[left.size() / 2];
@@ -1015,7 +1019,7 @@ static float detect_warm_cool_vertical_boundary(const cv::Mat& bgr, bool green_g
     int crossing = -1;
     float best_step = 0.0f;
     for (int x = static_cast<int>(kCorridorMin * width);
-         x < static_cast<int>(kCorridorMax * width) - 1; ++x) {
+        x < static_cast<int>(kCorridorMax * width) - 1; ++x) {
         const float left_value = profile.at<float>(0, x);
         const float right_value = profile.at<float>(0, x + 1);
         if (left_value > 0.0f && right_value <= 0.0f) {
@@ -1072,7 +1076,7 @@ static bool detect_red_blue_divider(const cv::Mat& bgr, DividerLine& divider,
 // line.  Callers (stable-frame gating) only care whether the scene geometry is
 // readable, not which signal proved it.
 static bool detect_scene_divider(const cv::Mat& bgr, DividerLine& divider,
-                                 const std::string& colors = "red_blue") {
+                                const std::string& colors = "red_blue") {
     const char* source = nullptr;
     if (detect_red_blue_divider(bgr, divider, colors == "green_gray")) {
         source = colors == "green_gray" ? "green/gray" : "red/blue";
@@ -1085,17 +1089,17 @@ static bool detect_scene_divider(const cv::Mat& bgr, DividerLine& divider,
     // detection or a shift > 2% of the frame logs one stderr line.
     static float last_logged_ratio = -1.0f;
     const float ratio = divider.horizontal ? divider.point.y / static_cast<float>(bgr.rows)
-                                           : divider.point.x / static_cast<float>(bgr.cols);
+                                            : divider.point.x / static_cast<float>(bgr.cols);
     if (std::fabs(ratio - last_logged_ratio) > 0.02f) {
         std::cerr << "[Divider] " << source << (divider.horizontal ? " horizontal" : " vertical")
-                  << " at " << std::fixed << std::setprecision(3) << ratio << std::endl;
+                    << " at " << std::fixed << std::setprecision(3) << ratio << std::endl;
         last_logged_ratio = ratio;
     }
     return true;
 }
 
 static void draw_scene_assist(cv::Mat& bgr, const DividerLine& divider, const std::string& status,
-                              bool show_debug_text) {
+                                bool show_debug_text) {
     if (divider.valid) {
         const cv::Point2f p = divider.point;
         const cv::Point2f v = divider.direction * 2000.0f;
@@ -1155,7 +1159,7 @@ int main(int argc, char** argv) {
     } else {
         // Camera-only mode intentionally avoids all YOLOv8/OpenCL/ORT setup.
         std::cerr << "[YOLOv8] disabled; displaying camera frames without preprocessing or "
-                     "inference.\n";
+                    "inference.\n";
     }
     if (!a.image_path.empty()) {
         // Single-frame divider diagnostics: no camera, no OpenCL, no model —
@@ -1178,7 +1182,7 @@ int main(int argc, char** argv) {
                 << divider.point.x << "," << divider.point.y << "]"
                 << ",\"split_ratio\":" << std::fixed << std::setprecision(4)
                 << (divider.horizontal ? divider.point.y / image.rows
-                                       : divider.point.x / image.cols);
+                                        : divider.point.x / image.cols);
         }
         out << "}}";
         std::cout << out.str() << std::endl;
@@ -1196,7 +1200,7 @@ int main(int argc, char** argv) {
             constexpr int synthetic_width = 1280;
             constexpr int synthetic_height = 720;
             cv::Mat synthetic_nv12(synthetic_height * 3 / 2, synthetic_width, CV_8UC1,
-                                   cv::Scalar(128));
+                                    cv::Scalar(128));
             const auto prep_result = pre->preprocess(synthetic_nv12);
             if (!prep_result.data || prep_result.data->size() != 3 * 640 * 640) {
                 throw std::runtime_error("OpenCL self-test returned an invalid tensor");
@@ -1210,8 +1214,8 @@ int main(int argc, char** argv) {
                                             a.conf, prep_result.scale, prep_result.pad_x,
                                             prep_result.pad_y, synthetic_width, synthetic_height);
             std::cout << "Self-test passed: OpenCL preprocess " << prep_result.ms << " ms, "
-                      << ds.size() << " detections.\n"
-                      << std::flush;
+                        << ds.size() << " detections.\n"
+                        << std::flush;
             // Vendor OpenCL/ORT runtimes may leave worker threads blocked at
             // process teardown after inference. This one-shot, hardware-free
             // smoke test has completed; let the OS reclaim its process resources.
@@ -1228,10 +1232,10 @@ int main(int argc, char** argv) {
         return 3;
     }
     emit_event(std::string("{\"event\":\"phase\",\"phase\":\"") +
-               (a.prewarm ? "idle" : "detecting") + "\"}");
+                (a.prewarm ? "idle" : "detecting") + "\"}");
     RtspStreamer rtsp_streamer;
     if (a.rtsp_enabled && !rtsp_streamer.start(a.rtsp_host, a.rtsp_port, a.rtsp_path, a.width,
-                                               a.height, camera.negotiated_fps())) {
+                                                a.height, camera.negotiated_fps())) {
         rtsp_streamer.stop();
         camera.close();
         return 8;
@@ -1239,7 +1243,7 @@ int main(int argc, char** argv) {
     emit_event("{\"event\":\"ready\",\"view_id\":\"" + json_escape(a.view_id) + "\"}");
     if (rtsp_streamer.running()) {
         emit_event("{\"event\":\"video\",\"view_id\":\"" + json_escape(a.view_id) +
-                   "\",\"url\":\"" + json_escape(rtsp_streamer.url()) + "\"}");
+                    "\",\"url\":\"" + json_escape(rtsp_streamer.url()) + "\"}");
     }
 
     if (!a.no_display) {
@@ -1276,7 +1280,7 @@ int main(int argc, char** argv) {
         if (!a.no_display) cv::destroyAllWindows();
         const double elapsed = std::chrono::duration<double>(Clock::now() - direct_start).count();
         std::cout << "Done. camera-only frames=" << frame_count << " elapsed_s=" << elapsed
-                  << " fps=" << frame_count / std::max(.001, elapsed) << "\n";
+                    << " fps=" << frame_count / std::max(.001, elapsed) << "\n";
         return 0;
     }
 
@@ -1352,7 +1356,7 @@ int main(int argc, char** argv) {
         uint64_t id = 0;
         int timeout_count = 0;
         while (!abort.load() && !camera_stop.load() &&
-               (a.max_frames <= 0 || static_cast<int>(id) < a.max_frames)) {
+                (a.max_frames <= 0 || static_cast<int>(id) < a.max_frames)) {
             GstreamerFrame frame;
             if (!camera.read(frame, 1000)) {
                 if (abort.load()) break;
@@ -1392,7 +1396,7 @@ int main(int argc, char** argv) {
                     std::ofstream dump(a.dump_input, std::ios::binary);
                     if (!dump) throw std::runtime_error("cannot open --dump-input path");
                     dump.write(reinterpret_cast<const char*>(packet->prep.data->data()),
-                               static_cast<std::streamsize>(packet->prep.data->size() *
+                                static_cast<std::streamsize>(packet->prep.data->size() *
                                                             sizeof(float)));
                 }
                 stats.addPre(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
@@ -1489,17 +1493,17 @@ int main(int argc, char** argv) {
                     !adjudication_active.load()
                             ? "Ready"
                             : (a.divider_detection_enabled
-                                       ? (divider_assist.valid ? "Divider detected"
-                                                               : "Searching divider")
-                                       : "YOLO observation");
+                                        ? (divider_assist.valid ? "Divider detected"
+                                                                : "Searching divider")
+                                        : "YOLO observation");
             if (a.control_fd >= 0 && adjudication_active.load() &&
                 !generic_observation_sent.load()) {
                 const auto diagnostic_now = Clock::now();
                 if (diagnostic_now - last_diagnostic_snapshot >= std::chrono::milliseconds(250)) {
                     const std::string diagnostic_path = save_diagnostic_snapshot(a, bgr);
                     emit_observation(a, *item, diagnostic_path,
-                                     a.divider_detection_enabled ? &divider_assist : nullptr,
-                                     "diagnostic_snapshot", false);
+                                    a.divider_detection_enabled ? &divider_assist : nullptr,
+                                    "diagnostic_snapshot", false);
                     last_diagnostic_snapshot = diagnostic_now;
                 }
                 // Only a frame the consumer can actually use may advance
@@ -1535,8 +1539,8 @@ int main(int argc, char** argv) {
                 }
                 if (generic_last_reported_count.exchange(stable_count) != stable_count) {
                     emit_event("{\"event\":\"progress\",\"phase\":\"detecting\",\"stable_count\":" +
-                               std::to_string(stable_count) +
-                               ",\"stable_frames\":" + std::to_string(a.stable_frames) + "}");
+                                std::to_string(stable_count) +
+                                ",\"stable_frames\":" + std::to_string(a.stable_frames) + "}");
                 }
                 // Generic provider mode uses the detector's stable
                 // observation contract: only a layout that passed the
@@ -1546,7 +1550,7 @@ int main(int argc, char** argv) {
                     !generic_observation_sent.exchange(true)) {
                     const std::string snapshot_path = save_snapshot(a, bgr, item->id);
                     emit_observation(a, *item, snapshot_path,
-                                     a.divider_detection_enabled ? &divider_assist : nullptr);
+                                    a.divider_detection_enabled ? &divider_assist : nullptr);
                 }
             }
             if (!a.no_display || rtsp_streamer.running()) {
@@ -1582,15 +1586,15 @@ int main(int argc, char** argv) {
             double p = 0.0, i = 0.0, d = 0.0;
             stats.averages(p, i, d);
             std::cout << "pipeline prepared=" << stats.prepared.load()
-                      << " infer=" << stats.inferred.load() << " display=" << stats.presented.load()
-                      << " fps_pre=" << stats.prepared.load() / std::max(.001, elapsed)
-                      << " fps_infer=" << stats.inferred.load() / std::max(.001, elapsed)
-                      << " fps_display=" << stats.presented.load() / std::max(.001, elapsed)
-                      << " dropped_pre=" << stats.dropped_pre.load()
-                      << " dropped_result=" << stats.dropped_result.load()
-                      << " detected_frames=" << stats.detected_frames.load()
-                      << " detections=" << stats.detections.load() << " pre_ms=" << p
-                      << " infer_ms=" << i << " display_ms=" << d << "\n";
+                        << " infer=" << stats.inferred.load() << " display=" << stats.presented.load()
+                        << " fps_pre=" << stats.prepared.load() / std::max(.001, elapsed)
+                        << " fps_infer=" << stats.inferred.load() / std::max(.001, elapsed)
+                        << " fps_display=" << stats.presented.load() / std::max(.001, elapsed)
+                        << " dropped_pre=" << stats.dropped_pre.load()
+                        << " dropped_result=" << stats.dropped_result.load()
+                        << " detected_frames=" << stats.detected_frames.load()
+                        << " detections=" << stats.detections.load() << " pre_ms=" << p
+                        << " infer_ms=" << i << " display_ms=" << d << "\n";
             last_report = now;
         }
         if (abort.load()) break;
@@ -1615,18 +1619,18 @@ int main(int argc, char** argv) {
     double p = 0.0, i = 0.0, d = 0.0;
     stats.averages(p, i, d);
     std::cout << "Done. prepared=" << stats.prepared.load() << " infer=" << stats.inferred.load()
-              << " display=" << stats.presented.load() << " elapsed_s=" << elapsed
-              << " fps_pre=" << stats.prepared.load() / std::max(.001, elapsed)
-              << " fps_infer=" << stats.inferred.load() / std::max(.001, elapsed)
-              << " fps_display=" << stats.presented.load() / std::max(.001, elapsed)
-              << " dropped_pre=" << stats.dropped_pre.load()
-              << " dropped_result=" << stats.dropped_result.load()
-              << " detected_frames=" << stats.detected_frames.load()
-              << " detections=" << stats.detections.load() << " pre_ms=" << p << " infer_ms=" << i
-              << " display_ms=" << d << "\n";
+                << " display=" << stats.presented.load() << " elapsed_s=" << elapsed
+                << " fps_pre=" << stats.prepared.load() / std::max(.001, elapsed)
+                << " fps_infer=" << stats.inferred.load() / std::max(.001, elapsed)
+                << " fps_display=" << stats.presented.load() / std::max(.001, elapsed)
+                << " dropped_pre=" << stats.dropped_pre.load()
+                << " dropped_result=" << stats.dropped_result.load()
+                << " detected_frames=" << stats.detected_frames.load()
+                << " detections=" << stats.detections.load() << " pre_ms=" << p << " infer_ms=" << i
+                << " display_ms=" << d << "\n";
     if (inference_failed.load()) {
         std::cerr << "Pipeline stopped because the inference stage failed; no further frames were "
-                     "processed.\n";
+                    "processed.\n";
         return 8;
     }
     return 0;
