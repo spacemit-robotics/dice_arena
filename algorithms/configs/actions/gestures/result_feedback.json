@@ -56,6 +56,25 @@
       "finger_speed_mode": "max",
       "finger_max_wait_s": 0.65
     },
+    "thumbs-down": {
+      "joints_deg": [
+        0,
+        -70,
+        -90,
+        100,
+        -60,
+        -5,
+        5
+      ],
+      "hand_0_100": [
+        0,
+        0,
+        100,
+        100,
+        100,
+        100
+      ]
+    },
     "tie": {
       "joints_deg": [
         0.122,
@@ -134,7 +153,7 @@
     }
   },
   "aliases": {
-    "win": "yeah",
+    "win": "thumbs-down",
     "lose": "thumbs-up",
     "draw": "tie"
   },

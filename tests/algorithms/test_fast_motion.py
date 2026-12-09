@@ -304,6 +304,21 @@ def test_feedback_gestures_are_the_original_recipes():
         )
 
 
+def test_player_loss_uses_thumbs_down_with_the_thumbs_up_hand_pose():
+    manifest = json.loads((ROOT / "game/backend/games/dice/manifest.json").read_text())
+    actions = manifest["state_machine"]["states"]["result"]["on_enter"]
+    cases = next(action["cases"] for action in actions if action.get("command") == "feedback")
+    instance = gesture_planner()
+    home = list(map(math.radians, [0, -70, -90, 100, -10, -5, 5]))
+    state = dict(joints_rad=home, controller_limits=LIMITS)
+    down = instance.gesture(cases["AGENT"], state)
+    up = instance.gesture(cases["PLAYER"], state)
+    assert down["positions_rad"][-1] == list(map(math.radians, [0, -70, -90, 100, -60, -5, 5]))
+    assert down["effector_schedule"] == up["effector_schedule"]
+    returned = instance.gesture("home", dict(state, joints_rad=down["positions_rad"][-1]))
+    assert returned["positions_rad"][-1] == home and returned["hand_open"]
+
+
 def test_home_action_opens_the_hand_at_home():
     instance = gesture_planner()
     motion = instance.gesture("home", dict(joints_rad=[0.1] * 7, controller_limits=LIMITS))

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 DEFAULT_SYSTEM = ROOT / "configs/green_cup.json"
 INTERACTIVE_ACTIONS = (
-    ("win", "骰子：机械臂赢（V 手势）"),
+    ("win", "骰子：机械臂赢（倒赞）"),
     ("lose", "骰子：机械臂输（竖拇指）"),
     ("draw", "骰子：平局（开合手势）"),
     ("home", "归位：HOME（六路手指张开）"),

@@ -132,7 +132,7 @@ mm
 | `shake_dice` | 摇动已抬起的杯子，摇动结束即完成 |
 | `settle_dice` | 放回杯子、张开手部并返回 HOME |
 | `prepare_round` | 确认 CAN 位置控制并重新读取七轴关节限位 |
-| `feedback` | 按裁决结果做手势并保持到下一次返回 HOME：`win` 为 V 手势，`lose` 为竖拇指，`draw` 为开合手势 |
+| `feedback` | 玩家输时执行 `win` 倒赞，玩家赢时执行 `lose` 点赞，平局时执行 `draw` 开合手势。姿态保持到下一次返回 HOME |
 | `reset_home` | 返回 HOME 并张开手部；可能持杯时拒绝执行 |
 | `ensure_home` | 已在 HOME 且手部张开时不动作，否则同 `reset_home` |
 
