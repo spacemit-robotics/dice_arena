@@ -6,6 +6,7 @@
     "enabled": true,
     "entry": "provider.py:SpacemitRobotProvider",
     "capabilities": [
+        "prepare_round",
         "grasp_cup",
         "shake_dice",
         "settle_dice",

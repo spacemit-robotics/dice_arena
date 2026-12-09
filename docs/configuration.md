@@ -61,7 +61,7 @@
   - 动作发出后失败，任务进入故障锁定，并把任务状态记录到 `state_file`；
   - 程序重启后仍拒绝运动，直到现场操作人员检查机械臂、灵巧手和杯子，并执行 `bash cup_shake.sh reset` 清除记录。
 - **人工持物确认**：`grip_confirmation: operator` 时，真机抬杯前要求持物确认，确认内容包含本次 token、操作人员和时间戳。`physical_grip_verified` 始终为 `false`。
-- **结果手势**：`gesture:win`、`gesture:lose`、`gesture:draw` 分别执行 `configs/actions/gestures/result_feedback.json` 中的 `yeah`、`thumbs-up`、`tie`。
+- 玩家输、玩家赢、平局时分别执行 `gesture:win`、`gesture:lose`、`gesture:draw`，对应 `configs/actions/gestures/result_feedback.json` 中的 `thumbs-down`、`thumbs-up`、`tie`。
   机械臂以配方速度沿五次曲线移到手势姿态，从第一条机械臂指令起按配方发出手指动作；完成后保持该姿态，由随后的 `ensure_home` 返回 HOME。
 
 ## 4. 操作命令

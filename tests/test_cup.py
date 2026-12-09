@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -169,6 +169,62 @@ class SiteConfigurationTests(unittest.TestCase):
         )
         self.assert_existing_kept(self.configure())
         self.assertEqual(self.destination.read_text(), "created concurrently")
+
+
+class RoundPreparationTests(unittest.TestCase):
+    def setUp(self):
+        from cup_shake.green_cup import GreenCupPlanner
+
+        directory = tempfile.TemporaryDirectory(prefix="dice-arm-check-")
+        self.addCleanup(directory.cleanup)
+        config = Path(directory.name) / "app.json"
+        config.write_text(json.dumps(dict(
+            schema_version=3,
+            executable="unused",
+            device_plan="app.json",
+            policy_library=os.environ["CUP_TASK_LIBRARY"],
+            planner=dict(type="green_cup"),
+            speed_scale=0.1,
+        )))
+        self.app = CupApplication(config, require_round_preparation=True)
+        self.addCleanup(self.app.close)
+        self.app.policy = CupPolicy(os.environ["CUP_TASK_LIBRARY"])
+        self.app.planner = Mock(controller_limits=GreenCupPlanner.controller_limits)
+        self.device = self.app.client = Mock()
+        limits = [dict(joint=joint) for joint in range(1, 8)]
+        self.ready = dict(enabled=True, moving=False, fault=False, latched=False,
+                          position_mode=True, controller_limits=limits)
+        self.device.state.return_value = dict(self.ready, position_mode=False)
+        self.device.diagnose.return_value = self.ready
+
+    def test_handoff_before_fresh_limits_without_motion(self):
+        before = self.app.command("grasp_cup")
+        self.assertEqual(before["status"], "failed")
+        self.assertEqual(self.device.mock_calls, [])
+        self.assertEqual(self.app.command("prepare_round")["status"], "completed")
+        self.assertEqual(
+            [entry[0] for entry in self.device.mock_calls],
+            ["state", "select_arm_position_control", "diagnose"],
+        )
+        self.assertEqual(self.app.policy.state, "needs_home")
+
+    def test_missing_live_limit_blocks_grasp_and_home_even_after_a_success(self):
+        self.assertEqual(self.app.command("prepare_round")["status"], "completed")
+        self.device.reset_mock()
+        self.device.state.return_value = self.ready  # An old complete reading cannot be reused.
+        self.device.diagnose.return_value = dict(self.ready, controller_limits=[])
+        result = self.app.command("prepare_round")
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("七轴关节限位", result["reason"])
+        for command in ("grasp_cup", "reset_home", "ensure_home"):
+            self.assertEqual(self.app.command(command)["status"], "failed")
+        self.assertEqual([entry[0] for entry in self.device.mock_calls], ["state", "diagnose"])
+
+    def test_moving_arm_is_refused_before_handoff(self):
+        self.device.state.return_value = dict(self.ready, moving=True, position_mode=False)
+        self.assertEqual(self.app.command("prepare_round")["status"], "failed")
+        self.device.select_arm_position_control.assert_not_called()
+        self.device.diagnose.assert_not_called()
 
 
 class PolicyTests(unittest.TestCase):

@@ -184,7 +184,7 @@ export function register(engine) {
     if (view === 'ready') $('readyButtonHint').innerHTML = $('phaseCopy').innerHTML;
     // 等玩家操作的状态没有 duration/on_expire，玩家走开后会永远停住；交给引擎
     // 在这些状态挂空闲退出计时器（超时取消回合回列表），离开即解除。
-    setIdleReturn(['rules', 'ready', 'result', 'analysis_failed', 'arm_failed'].includes(stateName));
+    setIdleReturn(view === 'arm_failed' || ['rules', 'ready', 'result', 'analysis_failed'].includes(stateName));
     if (stateName === 'analysis') {
       resetAnalysisSteps();
     } else if (stateName === 'ready' || stateName === 'rules') {
@@ -194,14 +194,14 @@ export function register(engine) {
     }
     if (stateName === 'rehome') {
       enterRehomeView();
-    } else if (stateName === 'game_start') {
-      enterGameStartView();
+    } else if (view === 'game_start') {
+      enterGameStartView(stateName === 'arm_check');
     } else if (stateName === 'shake_countdown') {
       enterCountdownView();
     } else if (stateName === 'shaking' || stateName === 'stop_call') {
       // stop_call（摇完喊停）复用 shaking 视图，文案由后端 ui 驱动切换。
       enterShakingView();
-    } else if (stateName === 'arm_failed') {
+    } else if (view === 'arm_failed') {
       enterArmFailedView();
     }
   }
@@ -246,8 +246,9 @@ export function register(engine) {
     if (row) row.classList.remove('hidden');
   }
 
-  function enterGameStartView() {
-    // 开局过场：大字动画 + 臂进度行（抓取在此时进行）。
+  function enterGameStartView(checkingArm) {
+    $('gameStartText').textContent = checkingArm ? '正在检查机械臂' : '游戏开始！';
+    $('armGameStartText').textContent = checkingArm ? '正在确认 CAN 控制和七轴关节限位' : '机械臂准备中';
     const row = $('armGameStartRow');
     if (row) row.classList.remove('hidden');
   }
@@ -497,8 +498,9 @@ export function register(engine) {
       // 红键/Esc 与屏幕上的红色按钮同义。摇骰中（shaking/stop_call）无动作
       // ——机械臂摇物理上不应被打断，等臂完成事件自然推进（2026-09-24
       // 人工摇骰模式移除后，摇骰环节只剩机械臂一条路）。
-      if (['rules', 'ready', 'result', 'arm_failed'].includes(state.phase)) submitIntent('back');
-      else if (state.phase === 'analysis' && analysisFailureVisible()) submitIntent('back');
+      if (['rules', 'ready', 'result', 'arm_failed'].includes(state.phase) || lastRenderedState === 'arm_check') {
+        submitIntent('back');
+      } else if (state.phase === 'analysis' && analysisFailureVisible()) submitIntent('back');
       return;
     }
     if (event.key === 'Enter') {
@@ -578,13 +580,15 @@ export function register(engine) {
         // 视图名不同的（shake_countdown → countdown、stop_call → shaking、
         // analysis_failed → analysis）需要显式映射，否则会隐藏全部视图。
         const viewOverrides = {
+          arm_check: { view: 'game_start' },
+          arm_check_failed: { view: 'arm_failed' },
           shake_countdown: { view: 'countdown' },
           stop_call: { view: 'shaking' },
           arm_failed: { view: 'arm_failed' },
           analysis_failed: { view: 'analysis' },
         };
         if (snapshot.state && snapshot.state !== lastRenderedState) {
-          renderState(snapshot.state, viewOverrides[snapshot.state] || {});
+          renderState(snapshot.state, snapshot.ui || viewOverrides[snapshot.state] || {});
           if (snapshot.state === 'result' && snapshot.result) showResult(snapshot.result);
           else if (snapshot.state === 'analysis_failed' && snapshot.result) showDiagnosis(snapshot.result);
         }

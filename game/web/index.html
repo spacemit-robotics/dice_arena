@@ -20,7 +20,37 @@
       <div class="topbar-right">
         <span class="companion-status"><span aria-hidden="true"></span>AI 小伙伴在线</span>
         <button id="audioUnlock" type="button" class="hidden" aria-label="启用语音播放">点击启用声音</button>
-        <button class="icon-button" id="soundToggle" type="button" aria-label="切换语音">🔊</button>
+        <div class="audio-settings" id="speakerSettings">
+          <button class="icon-button" id="speakerToggle" type="button" aria-label="扬声器音量" title="扬声器音量" aria-expanded="false" aria-controls="speakerPanel"><span aria-hidden="true">🔊</span></button>
+          <div class="audio-panel" id="speakerPanel" hidden>
+            <div class="audio-volume-label">
+              <label for="speakerVolume">板端播报音量</label>
+              <output for="speakerVolume" id="speakerVolumeValue">—</output>
+            </div>
+            <input id="speakerVolume" type="range" min="0" max="100" value="0" aria-describedby="speakerStatus" disabled />
+            <p id="speakerStatus" role="status"></p>
+            <div class="browser-volume" id="browserVolumeControls">
+              <div class="audio-volume-label">
+                <label for="browserVolume">本网页播报音量</label>
+                <output for="browserVolume" id="browserVolumeValue">100%</output>
+              </div>
+              <input id="browserVolume" type="range" min="0" max="100" value="100" />
+            </div>
+          </div>
+        </div>
+        <div class="audio-settings" id="micSettings">
+          <button class="icon-button" id="micToggle" type="button" aria-label="麦克风设置" title="麦克风设置" aria-expanded="false" aria-controls="micPanel"><span aria-hidden="true">🎙️</span></button>
+          <div class="audio-panel" id="micPanel" hidden>
+            <label for="micSource">麦克风声源</label>
+            <select id="micSource" aria-describedby="micStatus" disabled></select>
+            <div class="audio-volume-label">
+              <label for="micVolume">输入音量</label>
+              <output for="micVolume" id="micVolumeValue">—</output>
+            </div>
+            <input id="micVolume" type="range" min="0" max="100" value="0" aria-describedby="micStatus" disabled />
+            <p id="micStatus" role="status"></p>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -128,7 +158,7 @@
           <div class="rules-list">
             <div class="rules-item"><span>01</span><div><strong>摆好骰盅</strong><p>把双方骰盅放进指定区域，准备好就按绿色按钮。</p></div></div>
             <div class="rules-item"><span>02</span><div><strong>一起摇起来</strong><p>跟着倒计时，与机械臂同时开摇、同时停下。</p></div></div>
-            <div class="rules-item"><span>03</span><div><strong>揭晓好运</strong><p>开盖后别碰骰子，交给视觉侦探数点数、判胜负。</p></div></div>
+            <div class="rules-item"><span>03</span><div><strong>揭晓好运</strong><p>摇完别碰骰子，交给视觉侦探数点数、判胜负。</p></div></div>
           </div>
           <div class="view-actions">
             <button class="btn-circle btn-red" id="backFromRules" type="button">返回</button>

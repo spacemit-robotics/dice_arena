@@ -2,9 +2,9 @@
 
 `result_feedback.json` 定义摇骰子的结果手势和返回 HOME 动作，`aliases` 把游戏结果映射到手势：
 
-- `win` → `yeah`（V 手势）；
-- `lose` → `thumbs-up`（竖拇指）；
-- `draw` → `tie`（开合手势）。
+- 玩家输时执行 `win` → `thumbs-down`（倒赞）。
+- 玩家赢时执行 `lose` → `thumbs-up`（点赞）。
+- 平局时执行 `draw` → `tie`（开合手势）。
 
 `home` 是返回 HOME 动作：机械臂返回 HOME，同时六路手指张开。
 

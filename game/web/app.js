@@ -10,6 +10,7 @@ import { refreshDisplayManifest } from './display-layout.js';
 const state = {
   phase: 'select',
   sound: true,
+  browserVolume: 1,
   selectedGame: 'dice',
   ttsAudio: null,
   ttsObjectUrl: null,
@@ -17,6 +18,7 @@ const state = {
   ttsPlaybackCancel: null,
   ttsRequestId: 0,
   speechAudioContext: null,
+  speechGain: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -432,6 +434,7 @@ function enterGameById(gameId) {
 // 应唤醒待机。
 ['keydown', 'keyup'].forEach((type) => {
   window.addEventListener(type, (event) => {
+    if (event.target?.closest?.('.audio-settings')) return;
     if (sharedSession?.shared && ['Enter', 'Escape', 'ArrowDown', 'ArrowUp'].includes(event.key)
         && boardInputSource.local_client && boardInputSource.available && sharedSession.ready) {
       event.stopPropagation(); event.preventDefault(); return;
@@ -621,6 +624,7 @@ async function playSpeechBlob(blob, requestId, onStarted = () => {}) {
 
   const objectUrl = URL.createObjectURL(blob);
   const audio = new Audio(objectUrl);
+  audio.volume = state.browserVolume;
   let released = false;
   let cancelled = false;
   let playbackError = null;
@@ -674,7 +678,12 @@ function getSpeechAudioContext() {
   if (!Ctx) return null;
   if (!state.speechAudioContext) {
     try {
-      state.speechAudioContext = new Ctx();
+      const context = new Ctx();
+      const gain = context.createGain();
+      gain.gain.value = state.browserVolume;
+      gain.connect(context.destination);
+      state.speechAudioContext = context;
+      state.speechGain = gain;
     } catch (_) {
       return null;
     }
@@ -712,7 +721,7 @@ function createSpeechScheduler(requestId, onStarted = null) {
     }
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(context.destination);
+    source.connect(state.speechGain);
     // 第一帧留一点起播水位，后续帧紧贴前一帧结尾，形成连续时间线。
     const startAt = Math.max(player.nextAt, context.currentTime + 0.06);
     source.start(startAt);
@@ -1392,18 +1401,104 @@ const engine = {
 registerGame(registerDice(engine));
 bindBuddyToLiveVideo();
 
+function bindAudioSettings(prefix, endpoint) {
+  const settings = $(`${prefix}Settings`);
+  if (!settings) return;
+  const toggle = $(`${prefix}Toggle`);
+  const panel = $(`${prefix}Panel`);
+  const source = $(`${prefix}Source`);
+  const volume = $(`${prefix}Volume`);
+  const value = $(`${prefix}VolumeValue`);
+  const status = $(`${prefix}Status`);
+  let current = null;
+
+  function render() {
+    if (source) {
+      const sources = current?.sources || [];
+      source.replaceChildren(...sources.map((item) => new Option(item.label, item.id)));
+      source.value = current?.source_id ?? '';
+      source.disabled = !sources.length;
+    }
+    volume.disabled = current?.volume == null;
+    volume.value = current?.muted ? 0 : (current?.volume ?? 0);
+    value.textContent = volume.disabled ? '—' : `${volume.value}%`;
+  }
+
+  async function refresh(change) {
+    if (panel.getAttribute('aria-busy') === 'true') return;
+    const focus = document.activeElement;
+    panel.setAttribute('aria-busy', 'true');
+    volume.disabled = true;
+    if (source) source.disabled = true;
+    status.textContent = change ? '' : '正在读取音频设置…';
+    try {
+      const response = await fetch(endpoint, change && {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data) throw new Error(data?.error || '暂时无法读取或更新音频设置');
+      current = data;
+      status.textContent = source && !current.sources.length ? '未找到麦克风' : '';
+    } catch (error) {
+      status.textContent = error.message || '无法读取或更新音频设置';
+    } finally {
+      render();
+      panel.removeAttribute('aria-busy');
+      if (!panel.hidden && panel.contains(focus) && document.activeElement === document.body) focus.focus();
+    }
+  }
+
+  function setOpen(open) {
+    if (open) document.querySelector('.audio-settings button[aria-expanded="true"]')?.click();
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      if (!source) $('browserVolumeControls').hidden = Boolean(sharedSession?.shared && boardInputSource.local_client);
+      refresh();
+    }
+  }
+
+  toggle.addEventListener('click', () => setOpen(panel.hidden));
+  source?.addEventListener('change', () => refresh({ source_id: Number(source.value) }));
+  volume.addEventListener('input', () => { value.textContent = `${volume.value}%`; });
+  volume.addEventListener('change', () => {
+    const change = { volume: Number(volume.value) };
+    if (source) change.source_id = current.source_id;
+    refresh(change);
+  });
+  settings.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !panel.hidden) {
+      event.preventDefault();
+      setOpen(false);
+      toggle.focus();
+    }
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!panel.hidden && !settings.contains(event.target)) setOpen(false);
+  });
+}
+
+bindAudioSettings('mic', '/api/audio/input');
+bindAudioSettings('speaker', '/api/audio/output');
+
 $('startGame').addEventListener('click', enterSelectedGame);
 $('gameList').addEventListener('dblclick', enterSelectedGame);
-$('soundToggle').addEventListener('click', () => {
-  if (sharedSession?.shared && boardInputSource.local_client) { toast('板端语音由默认扬声器播放'); return; }
-  state.sound = !state.sound;
-  if (!state.sound) stopSpeech();
-  $('soundToggle').textContent = state.sound ? '🔊' : '🔇';
-  toast(state.sound ? 'TTS 播报已开启' : '语音播报已关闭');
-  if (state.sound && sharedSession?.shared) { getSpeechAudioContext(); resumeSharedAudio().catch(console.error); }
+$('browserVolume')?.addEventListener('input', (event) => {
+  const wasAudible = state.sound;
+  state.browserVolume = Number(event.target.value) / 100;
+  state.sound = state.browserVolume > 0;
+  $('browserVolumeValue').textContent = `${event.target.value}%`;
+  if (state.ttsAudio) state.ttsAudio.volume = state.browserVolume;
+  if (state.speechGain) state.speechGain.gain.value = state.browserVolume;
+  if (wasAudible && !state.sound) stopSpeech();
+  if (!wasAudible && state.sound && sharedSession?.shared) {
+    getSpeechAudioContext();
+    resumeSharedAudio().catch(console.error);
+  }
 });
 
 document.addEventListener('keydown', (event) => {
+  if (event.target?.closest?.('.audio-settings')) return;
   const controllerKey = ['Enter', 'Escape', 'ArrowDown', 'ArrowUp'].includes(event.key);
   if (controllerKey) event.preventDefault();
   if (event.repeat) return;

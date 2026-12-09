@@ -53,6 +53,7 @@ from core.vision_stream import VisionStreamManager
 from core.board_input import BoardKeyReader, resolve_intent
 from core.shared_session import SharedSession
 from core.shared_audio import SharedAudio
+from core.audio_settings import input_state, output_state, update_input, update_output
 from core.arena_config import (
     ARENA_CONFIG_PATH,
     ArenaConfigError,
@@ -1051,6 +1052,10 @@ def _round_robot_fn(game_id: str):
         except DiceArenaError as exc:
             return {"status": "failed", "reason": exc.message}
         try:
+            if command == "prepare_round":
+                return provider.prepare_round(
+                    on_event=on_event, is_cancelled=is_cancelled, timeout_seconds=timeout
+                )
             if command == "grasp_cup":
                 return provider.grasp_cup(
                     on_event=on_event, is_cancelled=is_cancelled, timeout_seconds=timeout
@@ -1856,6 +1861,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         parsed_url = urlsplit(self.path)
         path = parsed_url.path
+        if path in ("/api/audio/input", "/api/audio/output"):
+            try:
+                self.send_json(input_state() if path.endswith("/input") else output_state())
+            except DiceArenaError as exc:
+                self.send_error_json(exc)
+            return
         if path == "/api/session":
             payload = _get_session().snapshot()
             payload["local_client"] = self._is_board_local_client()
@@ -2035,6 +2046,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
+        if path in ("/api/audio/input", "/api/audio/output"):
+            if (
+                self.headers.get("Origin") != "http://" + self.headers.get("Host", "")
+                or self.headers.get_content_type() != "application/json"
+            ):
+                self.close_connection = True
+                self.send_error_json(DiceArenaError("音频设置请求来源不匹配", "AUDIO_SETTINGS_ORIGIN", 403))
+                return
+            try:
+                update = update_input if path.endswith("/input") else update_output
+                self.send_json(update(self.read_json()))
+            except DiceArenaError as exc:
+                self.send_error_json(exc)
+            return
         if path == "/api/session/actions":
             try:
                 command = self.read_json()

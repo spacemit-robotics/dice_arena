@@ -117,7 +117,7 @@
                     {
                         "action": "speech",
                         "mode": "tts_local",
-                        "text": "欢迎来到骰王挑战赛。本游戏由机械臂与您对局，双方各有五颗骰子，听语音倒计时开始摇骰，机械臂会和您同时摇骰，摇骰结束后视觉自动判定点数，点数总和更大的一方获胜。如果明白了，请按绿色按钮开始游戏；如果需要再听一次，请按蓝色的按钮。"
+                        "text": "欢迎来到骰王挑战赛！你和机械臂各有五颗骰子，听口令一起摇，点数总和高的一方获胜。按绿键开始，按蓝键重听。"
                     }
                 ],
                 "on_intent": {
@@ -129,7 +129,7 @@
                             {
                                 "action": "speech",
                                 "mode": "tts_local",
-                                "text": "欢迎来到骰王挑战赛。本游戏由机械臂与您对局，双方各有五颗骰子，听语音倒计时开始摇骰，机械臂会和您同时摇骰，摇骰结束后视觉自动判定点数，点数总和更大的一方获胜。如果明白了，请按绿色按钮开始游戏；如果需要再听一次，请按蓝色的按钮。"
+                                "text": "欢迎来到骰王挑战赛！你和机械臂各有五颗骰子，听口令一起摇，点数总和高的一方获胜。按绿键开始，按蓝键重听。"
                             }
                         ]
                     },
@@ -169,15 +169,64 @@
                     {
                         "action": "speech",
                         "mode": "tts_local",
-                        "text": "准备好了吗，按下绿色按钮就马上开始。"
+                        "text": "按下绿色按钮开始。"
                     }
                 ],
                 "on_intent": {
                     "start_shake": {
-                        "to": "game_start"
+                        "to": "arm_check"
                     },
                     "back": {
                         "to": "rules"
+                    }
+                }
+            },
+            "arm_check": {
+                "ui": {
+                    "view": "game_start",
+                    "title": "正在检查机械臂",
+                    "copy": "正在确认 CAN 控制和七轴关节限位。"
+                },
+                "on_enter": [
+                    {
+                        "action": "robot",
+                        "command": "prepare_round",
+                        "timeout_seconds": 20
+                    }
+                ],
+                "on_event": {
+                    "robot.prepare_round.completed": {
+                        "to": "game_start"
+                    },
+                    "robot.prepare_round.failed": {
+                        "to": "arm_check_failed"
+                    }
+                },
+                "on_intent": {
+                    "back": {
+                        "exit": true
+                    }
+                }
+            },
+            "arm_check_failed": {
+                "ui": {
+                    "view": "arm_failed",
+                    "title": "机械臂检查未通过",
+                    "copy": "按蓝色按钮重新检查，或按红色按钮退出本局。"
+                },
+                "on_enter": [
+                    {
+                        "action": "speech",
+                        "mode": "tts_local",
+                        "text": "机械臂检查未通过。按蓝色按钮重新检查，或按红色按钮退出本局。"
+                    }
+                ],
+                "on_intent": {
+                    "retry": {
+                        "to": "arm_check"
+                    },
+                    "back": {
+                        "exit": true
                     }
                 }
             },
@@ -299,7 +348,7 @@
                 ],
                 "on_intent": {
                     "retry": {
-                        "to": "game_start"
+                        "to": "arm_check"
                     },
                     "back": {
                         "exit": true
@@ -369,15 +418,15 @@
                         "cases": {
                             "PLAYER": {
                                 "mode": "tts_local",
-                                "text": "当前玩家点数是{player_score}，机械臂点数是{agent_score}。恭喜你，你赢了，你真的太棒了。"
+                                "text": "玩家点数{player_score}，机械臂点数{agent_score}。恭喜你，你赢啦！"
                             },
                             "AGENT": {
                                 "mode": "tts_local",
-                                "text": "当前玩家点数是{player_score}，机械臂点数是{agent_score}。很遗憾，你输了哦，要不再来一局？"
+                                "text": "玩家点数{player_score}，机械臂点数{agent_score}。很遗憾，你输了～"
                             },
                             "TIE": {
                                 "mode": "tts_local",
-                                "text": "当前玩家点数{player_score}。机械臂点数{agent_score}。本局平局，再玩一局怎么样？"
+                                "text": "玩家点数{player_score}。机械臂点数{agent_score}。本局平局，再玩一局怎么样？"
                             }
                         }
                     },

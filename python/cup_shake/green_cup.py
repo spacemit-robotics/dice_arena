@@ -486,7 +486,7 @@ class GreenCupPlanner:
             if registry.errors:
                 raise ValueError("; ".join(registry.errors))
             self.registry = registry
-        recipe = self.registry.recipe(name)  # win/lose/draw are aliases of yeah/thumbs-up/tie.
+        recipe = self.registry.recipe(name)
         start, limits = state["joints_rad"], self.controller_limits(state)
         target = [math.radians(value) for value in recipe["joints_deg"]]
         self.ensure_geometry()
