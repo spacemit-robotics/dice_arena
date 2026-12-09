@@ -1051,6 +1051,10 @@ def _round_robot_fn(game_id: str):
         except DiceArenaError as exc:
             return {"status": "failed", "reason": exc.message}
         try:
+            if command == "prepare_round":
+                return provider.prepare_round(
+                    on_event=on_event, is_cancelled=is_cancelled, timeout_seconds=timeout
+                )
             if command == "grasp_cup":
                 return provider.grasp_cup(
                     on_event=on_event, is_cancelled=is_cancelled, timeout_seconds=timeout

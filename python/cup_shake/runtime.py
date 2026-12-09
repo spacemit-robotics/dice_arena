@@ -46,7 +46,7 @@ def check_hand(hand):
 
 
 class CupApplication:
-    def __init__(self, config_file, *, allow_motion=True):
+    def __init__(self, config_file, *, allow_motion=True, require_round_preparation=False):
         self.config_file = Path(config_file).resolve()
         self.config = json.loads(self.config_file.read_text(encoding="utf-8"))
         required = {"schema_version", "executable", "device_plan", "policy_library", "planner"}
@@ -93,6 +93,8 @@ class CupApplication:
         if self.config.get("grip_confirmation", "none") not in ("none", "operator"):
             raise ValueError("grip_confirmation must be none or operator")
         self.allow_motion = allow_motion
+        self.require_round_preparation = require_round_preparation and not fixture
+        self._round_prepared = False
         self._hand_open = (
             None  # Last commanded hand pose is open: True/False, None before any command.
         )
@@ -188,6 +190,47 @@ class CupApplication:
             raise RuntimeError(
                 "application/device configuration changed; recreate after inspection"
             )
+
+    @staticmethod
+    def _check_stationary_arm(state):
+        if state["latched"]:
+            raise RuntimeError("机械臂控制已锁定，请工作人员检查后重启游戏服务")
+        if not state["enabled"] or state["moving"] is not False or state["fault"]:
+            raise RuntimeError("请确认机械臂已使能、静止且无故障")
+
+    def _prepare_round(self, deadline, cancelled):
+        if self.policy.state not in IDLE_STATES:
+            raise RuntimeError("请工作人员检查机械臂和骰盅，确认抓杯任务已结束")
+        if self.require_round_preparation:
+            state = self.client.state(
+                timeout=min(4, deadline - time.monotonic()), is_cancelled=cancelled
+            )
+            self._check_stationary_arm(state)
+            if not state["position_mode"]:
+                self._check(deadline, cancelled)
+                try:
+                    self.client.select_arm_position_control(
+                        timeout=min(4, deadline - time.monotonic()), is_cancelled=cancelled
+                    )
+                except RuntimeError as error:
+                    raise RuntimeError(
+                        "未能切回 CAN 位置控制，请退出机械臂的厂商网页遥控后重试"
+                    ) from error
+            # Initial diagnostics may have run in WEB mode. Query the controller again
+            # after the handoff so the planner uses this round's seven joint limits.
+            self._check(deadline, cancelled)
+            state = self.client.diagnose(
+                timeout=min(6, deadline - time.monotonic()), is_cancelled=cancelled
+            )
+            self._check_stationary_arm(state)
+            if not state["position_mode"]:
+                raise RuntimeError("机械臂未保持 CAN 位置控制，请退出厂商网页遥控后重试")
+            try:
+                self.planner.controller_limits(state)
+            except RuntimeError as error:
+                raise RuntimeError("未能读取完整的七轴关节限位，请检查机械臂后重试") from error
+        self._check(deadline, cancelled)
+        self._round_prepared = True
 
     def _phase(self, name, operation, deadline, cancelled, on_event):
         self._check(deadline, cancelled)
@@ -364,6 +407,8 @@ class CupApplication:
         if not self._lock.acquire(timeout=timeout_seconds):
             return dict(status="failed", reason="application queue deadline expired")
         self._moved = False
+        if command == "prepare_round":
+            self._round_prepared = False
         try:
             self.connect()
             if self.policy.state == "fault" and self.recorded_state() is not None:
@@ -385,6 +430,11 @@ class CupApplication:
                 )
             if not self.allow_motion:
                 raise RuntimeError("application motion permission absent")
+            if command == "prepare_round":
+                self._prepare_round(deadline, is_cancelled)
+                return dict(status="completed")
+            if self.require_round_preparation and not self._round_prepared:
+                raise RuntimeError("开局前需通过机械臂 CAN 和七轴关节限位检查")
 
             def phase(name, operation):
                 self._phase(name, operation, deadline, is_cancelled, on_event)
@@ -504,6 +554,7 @@ class CupApplication:
 
     def close(self):
         # Closing never releases fingers, homes, disables or replays a task.
+        self._round_prepared = False
         try:
             if self.planner is not None:
                 self.planner.close()

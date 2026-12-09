@@ -49,6 +49,7 @@ bash dice_arena_service.sh run
 - 仅允许本机访问时，使用 `bash dice_arena_service.sh run --host 127.0.0.1`。
 - 按 Ctrl+C 停止游戏和视频服务，语音服务保留，供下次启动复用。
 - 首次启动时生成 `SITE/dice_arena/config.json`；修改后自动重载，重新安装不覆盖。
+- 开始对局前，游戏按需切回 CAN 位置控制，读取七轴关节限位。机械臂须已使能、静止且无故障。检查失败时可按蓝键重新检查。
 - 机械臂获胜时做 V 手势，失败时做竖拇指手势，平局时做开合手势；每局正常结束后返回 HOME 并张开手部。
 - 故障后应用不会自动归位或恢复。现场操作人员处理持物和设备后，执行 `bash cup_shake.sh reset`，再重新启动游戏。
 

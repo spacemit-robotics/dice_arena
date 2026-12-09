@@ -41,6 +41,16 @@ class RobotProvider(Component):
     type = "robot"
     role = ""
 
+    def prepare_round(
+        self,
+        *,
+        on_event: RobotEventFn,
+        is_cancelled: RobotCancelledFn,
+        timeout_seconds: float | None = None,
+    ) -> dict[str, Any]:
+        """Check the arm before starting a round without sending a motion target."""
+        return {"status": "completed", "noop": True}
+
     def grasp_cup(
         self,
         *,

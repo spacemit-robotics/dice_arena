@@ -50,6 +50,8 @@ INTENT_TABLE: dict[str, dict[str, dict[str, str]]] = {
         "rules": {"confirm": "confirm", "down": "repeat", "back": "back"},
         "ready": {"confirm": "start_shake", "back": "back"},
         "arm_failed": {"back": "back", "down": "retry"},
+        "arm_check": {"back": "back"},
+        "arm_check_failed": {"back": "back", "down": "retry"},
         "analysis_failed": {"confirm": "new_round", "down": "retry", "back": "back"},
         "result": {"confirm": "new_round", "back": "back"},
     },

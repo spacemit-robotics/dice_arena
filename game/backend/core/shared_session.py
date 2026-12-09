@@ -19,7 +19,7 @@ from typing import Any as Any, Callable
 
 from core.errors import DiceArenaError, InvalidRequestError
 
-_WAITING_STATES = {"rules", "ready", "result", "analysis_failed", "arm_failed"}
+_WAITING_STATES = {"rules", "ready", "result", "analysis_failed", "arm_failed", "arm_check_failed"}
 
 
 class SharedSession:

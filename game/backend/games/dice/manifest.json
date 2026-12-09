@@ -174,10 +174,59 @@
                 ],
                 "on_intent": {
                     "start_shake": {
-                        "to": "game_start"
+                        "to": "arm_check"
                     },
                     "back": {
                         "to": "rules"
+                    }
+                }
+            },
+            "arm_check": {
+                "ui": {
+                    "view": "game_start",
+                    "title": "正在检查机械臂",
+                    "copy": "正在确认 CAN 控制和七轴关节限位。"
+                },
+                "on_enter": [
+                    {
+                        "action": "robot",
+                        "command": "prepare_round",
+                        "timeout_seconds": 20
+                    }
+                ],
+                "on_event": {
+                    "robot.prepare_round.completed": {
+                        "to": "game_start"
+                    },
+                    "robot.prepare_round.failed": {
+                        "to": "arm_check_failed"
+                    }
+                },
+                "on_intent": {
+                    "back": {
+                        "exit": true
+                    }
+                }
+            },
+            "arm_check_failed": {
+                "ui": {
+                    "view": "arm_failed",
+                    "title": "机械臂检查未通过",
+                    "copy": "按蓝色按钮重新检查，或按红色按钮退出本局。"
+                },
+                "on_enter": [
+                    {
+                        "action": "speech",
+                        "mode": "tts_local",
+                        "text": "机械臂检查未通过。按蓝色按钮重新检查，或按红色按钮退出本局。"
+                    }
+                ],
+                "on_intent": {
+                    "retry": {
+                        "to": "arm_check"
+                    },
+                    "back": {
+                        "exit": true
                     }
                 }
             },
@@ -299,7 +348,7 @@
                 ],
                 "on_intent": {
                     "retry": {
-                        "to": "game_start"
+                        "to": "arm_check"
                     },
                     "back": {
                         "exit": true

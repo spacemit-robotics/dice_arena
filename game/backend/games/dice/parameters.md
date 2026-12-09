@@ -131,6 +131,7 @@ mm
 | `grasp_cup` | 识别杯子、抓取并抬起，不摇动；开始时不在 HOME，则先返回 HOME 并张开手部 |
 | `shake_dice` | 摇动已抬起的杯子，摇动结束即完成 |
 | `settle_dice` | 放回杯子、张开手部并返回 HOME |
+| `prepare_round` | 确认 CAN 位置控制并重新读取七轴关节限位 |
 | `feedback` | 按裁决结果做手势并保持到下一次返回 HOME：`win` 为 V 手势，`lose` 为竖拇指，`draw` 为开合手势 |
 | `reset_home` | 返回 HOME 并张开手部；可能持杯时拒绝执行 |
 | `ensure_home` | 已在 HOME 且手部张开时不动作，否则同 `reset_home` |
@@ -150,7 +151,9 @@ mm
 | 状态 | 进入时动作 | 转换 |
 | --- | --- | --- |
 | `rules`（起始） | 播报规则 | `confirm`（绿）→ `ready`；`repeat`（蓝）重播规则；`back`（红）退出 |
-| `ready` | 播报开始提示 | `start_shake`（绿）→ `game_start`；`back`（红）→ `rules` |
+| `ready` | 播报开始提示 | `start_shake`（绿）→ `arm_check`，`back`（红）→ `rules` |
+| `arm_check` | `prepare_round`，超时 20 秒 | 检查通过 → `game_start`，检查失败 → `arm_check_failed`，`back`（红）退出 |
+| `arm_check_failed` | 播报开局检查失败 | `retry`（蓝）→ `arm_check`，`back`（红）退出 |
 | `game_start` | `grasp_cup`，超时 30 秒 | 3.0 秒后 → `shake_countdown`；`robot.grasp_cup.failed` → `arm_failed` |
 | `shake_countdown` | 播放 `audio/warm_321开始.wav`；计时 2.4 秒，节拍 0.8 秒 | 计时结束 → `shaking`；`robot.grasp_cup.failed` → `arm_failed` |
 | `shaking` | `shake_dice`，超时 90 秒 | `robot.shake_dice.completed` → `stop_call`；`robot.shake_dice.failed` → `arm_failed` |
@@ -159,7 +162,7 @@ mm
 | `analysis_failed` | 播报识别失败；`reset_home`，超时 30 秒 | `retry`（蓝）→ `analysis`；`new_round`（绿）→ `ready`；`back`（红）退出 |
 | `result` | 按胜负播报双方点数；`feedback` 手势 | `new_round`（绿）→ `rehome`；`back`（红）退出 |
 | `rehome` | `reset_home`，超时 120 秒 | `robot.reset_home.completed` 或 `robot.reset_home.failed` → `ready` |
-| `arm_failed` | 播报机械臂失败；`reset_home`，超时 30 秒 | `retry`（蓝）→ `game_start`；`back`（红）退出 |
+| `arm_failed` | 播报机械臂失败，`reset_home` 超时 30 秒 | `retry`（蓝）→ `arm_check`，`back`（红）退出 |
 
 - 抓杯与 `game_start` 过场、`shake_countdown` 倒计时同时进行；`shaking` 下发的 `shake_dice` 在抓杯完成后执行。
 - 「停」的播放与放杯同时进行，放杯完成后开始裁决。

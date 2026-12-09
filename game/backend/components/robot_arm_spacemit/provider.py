@@ -31,7 +31,7 @@ class SpacemitRobotProvider(RobotProvider):
             os.environ.get("SPACEMIT_CUP_APPLICATION")
             or Path(default_site()) / "cup_application.json"
         )
-        self.app = CupApplication(application.resolve())
+        self.app = CupApplication(application.resolve(), require_round_preparation=True)
         self._lock = threading.Lock()
         self._closed = False
 
@@ -85,6 +85,9 @@ class SpacemitRobotProvider(RobotProvider):
 
     def grasp_cup(self, *, on_event, is_cancelled, timeout_seconds=None):
         return self._command("grasp_cup", on_event, is_cancelled, timeout_seconds)
+
+    def prepare_round(self, *, on_event, is_cancelled, timeout_seconds=None):
+        return self._command("prepare_round", on_event, is_cancelled, timeout_seconds)
 
     def shake_dice(self, *, on_event, is_cancelled, timeout_seconds=None):
         return self._command("shake_dice", on_event, is_cancelled, timeout_seconds)

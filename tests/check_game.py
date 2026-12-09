@@ -10,7 +10,46 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from threading import Event
 from check_runtime import check as check_runtime
+
+
+def check_round_preparation(manifest):
+    from core.state_machine import GameRound
+
+    first_check = Event()
+    finish_check = Event()
+    grasp_started = Event()
+    commands = []
+
+    def robot(action, *_args):
+        commands.append(action["command"])
+        if action["command"] == "grasp_cup":
+            grasp_started.set()
+        elif action["command"] == "prepare_round" and not first_check.is_set():
+            first_check.set()
+            assert finish_check.wait(3)
+            return dict(status="failed", reason="incomplete live joint limits")
+        return dict(status="completed")
+
+    round_ = GameRound(game_id="dice", manifest=manifest, robot_fn=robot)
+    try:
+        round_.start()
+        round_.submit_intent("confirm")
+        round_.submit_intent("start_shake")
+        assert first_check.wait(3)
+        assert round_.snapshot()["state"] == "arm_check" and not grasp_started.is_set()
+        finish_check.set()
+        with round_.condition:
+            assert round_.condition.wait_for(lambda: round_.state == "arm_check_failed", timeout=3)
+        assert commands == ["prepare_round"]
+        round_.submit_intent("retry")
+        assert grasp_started.wait(3)
+        assert commands == ["prepare_round", "prepare_round", "grasp_cup"]
+        assert round_.snapshot()["state"] == "game_start"
+    finally:
+        finish_check.set()
+        round_.cancel()
 
 
 def main():
@@ -51,8 +90,10 @@ def main():
     assert referenced.stdout.split()[0] == "tts_moss_nano", referenced.stdout
     # The manifest validator refuses what the game would not run as written: a robot timeout the
     # provider rejects, and transition actions other than plain speech.
-    machine = json.loads((game / "backend/games/dice/manifest.json").read_text())["state_machine"]
+    manifest = json.loads((game / "backend/games/dice/manifest.json").read_text())
+    machine = manifest["state_machine"]
     validate_state_machine(machine, "dice")
+    check_round_preparation(manifest)
     for state, field, value in (
         ("game_start", "on_enter", dict(action="robot", command="grasp_cup", timeout_seconds=181)),
         ("rules", "repeat", dict(action="robot", command="reset_home")),
@@ -80,6 +121,7 @@ def main():
         assert provider._lock.acquire(timeout=30)
         provider._lock.release()
         assert provider.app.client is not None and not events
+        assert provider.prepare_round(**kwargs)["status"] == "completed"
         assert provider.reset_home(**kwargs)["at_home"]
         for name in ("grasp_cup", "shake_dice", "settle_dice"):
             result = getattr(provider, name)(**kwargs)
@@ -96,6 +138,7 @@ def main():
             dict(
                 provider_contract="passed",
                 mock_cycle="passed",
+                round_preparation="passed",
                 fault_latch="passed",
                 events=len(events),
             )
