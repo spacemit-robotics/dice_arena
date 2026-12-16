@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>摇骰子 · 展台工作台</title>
+  <link rel="stylesheet" href="/booth/style.css">
+  <script src="/booth/app.js" defer></script>
+</head>
+<body>
+<header>
+  <b>SPACEMIT</b><span>摇骰子 · 展台工作台</span>
+  <button id="refresh" type="button" hidden>刷新状态</button>
+  <button id="shutdown" type="button" aria-haspopup="dialog" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3v9M7 5.5a8.5 8.5 0 1 0 10 0"/>
+    </svg><span id="shutdownLabel">停止服务</span>
+  </button>
+</header>
+<dialog id="shutdownDialog" aria-labelledby="shutdownTitle" aria-describedby="shutdownNote">
+  <h2 id="shutdownTitle">停止工作台服务？</h2>
+  <p id="shutdownNote">请确认机械臂已停稳、灵巧手未持杯。停止后，所有设备都将断开连接，需要在 K3 上重新启动工作台。</p>
+  <div>
+    <button id="cancelShutdown" type="button" autofocus>取消</button>
+    <button id="confirmShutdown" type="button">停止服务</button>
+  </div>
+</dialog>
+<main id="workspace">
+  <p id="error" role="alert" hidden></p>
+  <section id="quick" hidden aria-labelledby="gameTitle">
+    <div class="intro">
+      <div>
+        <small>人机对战</small>
+        <h1 id="gameTitle">摇骰子</h1>
+        <p>每盅 3 颗骰子，和机械臂比比谁的总点数高！</p>
+      </div>
+      <svg class="dice" viewBox="0 0 188 120" aria-hidden="true">
+        <g transform="rotate(-14 57 57)">
+          <rect x="14" y="18" width="86" height="88" rx="19" fill="#b6cfc1"/>
+          <rect x="14" y="12" width="86" height="86" rx="19" fill="#fff" stroke="#d0dfd6"/>
+          <g fill="#12624e">
+            <circle cx="35" cy="33" r="7"/><circle cx="79" cy="33" r="7"/>
+            <circle cx="57" cy="55" r="7"/>
+            <circle cx="35" cy="77" r="7"/><circle cx="79" cy="77" r="7"/>
+          </g>
+        </g>
+        <g transform="rotate(13 127 64)">
+          <rect x="87" y="30" width="80" height="82" rx="18" fill="#084434"/>
+          <rect x="87" y="23" width="80" height="80" rx="18" fill="#0b6b50"/>
+          <g fill="#d5f778">
+            <circle cx="107" cy="43" r="6"/><circle cx="147" cy="43" r="6"/>
+            <circle cx="107" cy="63" r="6"/><circle cx="147" cy="63" r="6"/>
+            <circle cx="107" cy="83" r="6"/><circle cx="147" cy="83" r="6"/>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <div id="quickStatus" class="checks" aria-live="polite">
+      <span id="quickCal"></span><span id="quickTable"></span><span id="quickHome"></span>
+    </div>
+    <p id="tip" role="status"></p>
+    <button class="primary" id="start" type="button" aria-describedby="tip">开始游戏</button>
+  </section>
+  <nav id="prep" hidden aria-label="设备管理">
+    <a href="/?mode=home">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m3 10 9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>
+      </svg>
+      <strong>归位</strong><span>检查设备，按需回到起始位置</span>
+    </a>
+    <a href="/?mode=auto">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 8V4a1 1 0 0 1 1-1h4m8 0h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4"/>
+        <circle cx="12" cy="12" r="5"/><path d="M12 10v4m-2-2h4"/>
+      </svg>
+      <strong>标定</strong><span>按已保存的路线重新标定</span>
+    </a>
+  </nav>
+  <section id="waiting" hidden>
+    <small>加载游戏</small>
+    <h1>正在准备识别和语音</h1>
+    <p>首次加载需要一些时间，完成后会自动进入游戏。</p>
+    <a href="/booth/">返回工作台</a>
+  </section>
+  <section id="fault" hidden>
+    <small>体验已暂停</small><h1>上次抓杯任务中断</h1>
+    <p>请先检查现场。重新检查只恢复任务状态，不自动抓杯。</p>
+    <a id="inspectFirst" href="/?mode=home" hidden>上次设备检查未完成，请先检查设备，再返回工作台</a>
+  </section>
+  <section id="playing" hidden>
+    <small>设备管理</small><h2>需要归位或标定？</h2>
+    <p>先在游戏内退出本局，等机械臂完成归位后再停止接待。返回首页后可在右上角停止服务。</p>
+  </section>
+  <section id="gate" hidden>
+    <label><input type="checkbox" id="clear"> 我已确认机械臂停稳、灵巧手张开且未持杯，骰盅已放好，运动范围内无人。</label>
+    <button id="next" class="primary" disabled></button>
+  </section>
+  <details id="audio" hidden>
+    <summary>扬声器与试音 <span id="audioStatus" role="status"></span></summary>
+    <p id="audioInfo" role="status"></p>
+    <label>音频输出 <select id="output"></select></label>
+    <label>音量 <input id="volume" type="range" min="0" max="100"><output id="level"></output></label>
+    <button id="test">播放测试音</button> <button id="scan">重新检测音箱</button>
+  </details>
+  <p id="connection" role="status">正在连接展台…</p>
+  <button id="retry" hidden>重新连接</button>
+</main>
+<section id="stopped" role="status" hidden>
+  <h1>工作台已停止服务</h1>
+  <p>可以关闭此页面。再次使用时，请在 K3 的应用目录运行以下命令，然后重新打开工作台。</p>
+  <code>bash scripts/dice_arena_service.sh start</code>
+</section>
+</body>
+</html>

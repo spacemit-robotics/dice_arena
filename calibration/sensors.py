@@ -169,6 +169,10 @@ class RealSenseCamera:
             self.started = False
 
 
+class IncompleteBoardError(ValueError):
+    """A frame has insufficient visible markers, while acquisition itself succeeded."""
+
+
 class CharucoDetector:
     def __init__(self, cfg):
         import cv2
@@ -253,7 +257,7 @@ class CharucoDetector:
                 detection_image[ey0:ey1, ex0:ex1] = 255
         corners, ids, _ = cv.aruco.detectMarkers(detection_image, self.dictionary)
         if ids is None:
-            raise ValueError("No ChArUco markers detected")
+            raise IncompleteBoardError("No ChArUco markers detected")
         if len(np.unique(ids)) != len(ids):
             raise ValueError("Duplicate marker IDs; isolate one board with image_roi_xyxy")
         _, cc, ci = cv.aruco.interpolateCornersCharuco(
@@ -268,7 +272,7 @@ class CharucoDetector:
             count = 0 if ci is None else len(ci)
             required = self.cfg.get("min_corners", 6)
             region = f"；识别区域 {list(self.roi)}" if self.roi is not None else ""
-            raise ValueError(
+            raise IncompleteBoardError(
                 f"Too few ChArUco corners: 角点不足（{count}/{required}）"
                 f"{region}。请检查整板是否位于识别区域内、是否遮挡或模糊"
             )

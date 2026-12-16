@@ -4,6 +4,7 @@
 
 import collections
 import copy
+import math
 import os
 import re
 import secrets
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 
 from calibration.web.common import (
@@ -30,14 +32,44 @@ from calibration.web.common import (
     result_summary,
     write,
 )
+from calibration.paths import SOURCE
 from calibration.workflow import validate
 from calibration.web.quality import evaluate, approval_key
 
 QUALITY_CHECKPOINTS = {"auto", "restore", "apply", "table"}
+CHECK_VALID_SECONDS = 300
 
 
 class ConflictError(ValueError):
     pass
+
+
+@lru_cache(maxsize=128)
+def _preview_digest(path, stamp):
+    """Avoid re-hashing the teaching trace every poll. run_plan rechecks it uncached."""
+    return digest(path)
+
+
+def _table_ready(pipeline, calibration_sha):
+    try:
+        green = pipeline["green_cup"]
+        if green.get("installation_requires_calibration") is not False:
+            return False
+        table = read(SOURCE / green["home_table_scene"], {})
+        if table["calibration_sha256"] != calibration_sha:
+            return False
+        scene = table["scene"]
+        for key in ("cup_support_base_m", "cup_normal_base"):
+            values = scene[key]
+            if (
+                not isinstance(values, list)
+                or len(values) != 3
+                or not all(type(x) in (float, int) and math.isfinite(x) for x in values)
+            ):
+                return False
+        return math.hypot(*scene["cup_normal_base"]) > 0
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return False
 
 
 class Service:
@@ -55,6 +87,8 @@ class Service:
         self.sessions = {}
         self.attempts = collections.deque()
         self.active = None
+        # Old logs are for diagnosis only. A new server must obtain its own evidence.
+        self.last_inspection = self.last_hardware = None
         self.closing = False
         self.state_path = self.data / "state.json"
         if not self.state_path.exists():
@@ -122,6 +156,42 @@ class Service:
             raise ValueError(f"缺少 {key}，请先完成对应步骤")
         return resolve(value)
 
+    def _check_route(self, plan):
+        dataset = self.selected("teaching_dataset")
+        policy = "capture_only" if self.config["capture_only_visibility"] else "continuous"
+        if (
+            plan["kind"] != "handeye_auto_collection"
+            or not plan["targets_rad"]
+            or not plan["waypoints"]
+            or plan["source_dataset"] != str(dataset)
+            or plan["camera"]["serial"] != self.config["serial"]
+            or plan["visibility_policy"] != policy
+            or plan["max_step_deg"] != self.config["max_step_deg"]
+            or plan["margin_px"] != self.config["margin_px"]
+        ):
+            raise ValueError("示教或采样设置已变，请重新生成路线")
+        calibration = Path(plan["calibration"])
+        # A Web plan may point at a quality-reassessed copy.
+        original = self.selected("teaching_calibration")
+        if calibration != original and evaluate(read(original), self.config) != evaluate(
+            read(calibration), self.config
+        ):
+            raise ValueError("示教标定已变，请重新生成路线")
+        files = {
+            calibration,
+            dataset / "manifest.json",
+            dataset / "board_window.json",
+            dataset / "teaching_frames.jsonl",
+            *dataset.glob("sample_[0-9][0-9][0-9][0-9].json"),
+        }
+        hashes = plan["source_sha256"]
+        if set(map(str, files)) != set(hashes):
+            raise ValueError("示教源文件已变，请重新生成路线")
+        for path in files:
+            stat = path.stat()
+            if hashes[str(path)] != _preview_digest(path, (stat.st_ino, stat.st_ctime_ns)):
+                raise ValueError("路线源文件已变，请重新生成路线")
+
     def source(self, action):
         if action in ("register", "apply", "table") and read(self.state_path, {}).get(
             "home_required"
@@ -131,6 +201,7 @@ class Service:
             path = self.selected("teaching_calibration")
         elif action == "auto":
             plan = read(self.selected("plan"))
+            self._check_route(plan)
             path = Path(plan["calibration"])
         elif action in ("apply", "register"):
             path = self.selected("result")
@@ -181,6 +252,8 @@ class Service:
                 raise ValueError("未知操作")
             if action in HARDWARE and body.get("prepared") is not True:
                 raise ValueError("请先确认页面上的现场准备事项")
+            if action in MOTION and body.get("workspace_confirmed") is not True:
+                raise ValueError("请现场确认机械臂停稳、灵巧手未持杯、运动范围内无人且无障碍物")
             if self.recovery_required and action in HARDWARE and action != "inspect":
                 raise ConflictError("上次设备状态未确认，请先运行设备检查")
             source = self.source(action)
@@ -283,6 +356,10 @@ class Service:
                     workflow_lock=workflow_lock,
                     cancel_at=None,
                 )
+                if action in HARDWARE:
+                    self.last_hardware = job
+                if action == "inspect":
+                    self.last_inspection = job
                 if new_approval:
                     approvals = read(self.data / "quality-approvals.json", {})
                     approvals[source["approval_key"]] = new_approval
@@ -492,6 +569,61 @@ class Service:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             return {"available": False, "reason": "尚无可展示的已保存范围：" + str(exc)}
 
+    def invalidate_inspection(self):
+        """Release this server's handoff evidence without deleting any calibration files."""
+        with self.mutex:
+            if self.active:
+                raise ConflictError("设备作业仍在进行，暂时无法交接")
+            self.last_inspection = self.last_hardware = None
+
+    def _inspection_ready(self):
+        job = self.last_inspection
+        if not job or self.recovery_required:
+            return False
+        record = read(job / "record.json", {})
+        frame = read(job / "frame.json", {})
+        progress = read(job / "progress.json", {})
+        ended = record.get("ended", 0)
+        return (
+            record.get("status") == "completed"
+            and 0 <= time.time() - ended <= CHECK_VALID_SECONDS
+            and read(job / "stop.json", {}).get("confirmed") is True
+            and not (job / "camera_error.json").exists()
+            and (frame.get("camera") or {}).get("serial") == self.config["serial"]
+            and 0 <= ended - frame.get("time", 0) <= self.timeout
+            and 0 <= ended - progress.get("time", 0) <= self.timeout
+            and len(progress.get("joints_deg", [])) == 7
+        )
+
+    def _handoff_reason(self, state, busy, inspected):
+        if self.active or busy:
+            return "设备正在使用，请等待当前操作结束"
+        if self.recovery_required:
+            return "上次操作未确认停止，请先检查设备"
+        if state.get("hand_home_required"):
+            return "灵巧手归零未完成，请检查后回 HOME"
+        if state.get("home_required"):
+            return "机械臂未确认在 HOME，请检查后回 HOME"
+        job = self.last_hardware
+        if not job or (job == self.last_inspection and not inspected):
+            return "请先检查设备并确认当前位置"
+        record = read(job / "record.json", {})
+        proof = read(job / "home_check.json", {})
+        if (
+            record.get("status") != "completed"
+            or record.get("needs_device_check")
+            or not read(job / "stop.json", {}).get("confirmed")
+            or not proof.get("confirmed")
+            or not 0 <= time.time() - proof.get("observed_at", 0) <= CHECK_VALID_SECONDS
+        ):
+            return "请重新检查设备，确认机械臂已停稳"
+        home = resolve(self.config["home"])
+        if not home.is_file() or proof.get("home_sha256") != digest(home):
+            return "HOME 配置已变，请重新检查设备"
+        if proof.get("at_home") is not True:
+            return "机械臂未在 HOME，请先归位"
+        return ""
+
     def snapshot(self, owner=None):
         with self.mutex:
             state = read(self.state_path, {})
@@ -504,33 +636,31 @@ class Service:
                     if result_path
                     else None
                 )
-                pipeline = read(
-                    resolve(self.config["pipeline_config"]), {}
-                )  # Absent until the first apply.
+            except (OSError, KeyError, TypeError, ValueError):
+                result = None
+            # Solving precedes installation. Missing site files must not hide a valid solve.
+            try:
+                pipeline = read(resolve(self.config["pipeline_config"]), {})
                 installed = resolve(pipeline["calibration"])
                 applied = bool(
-                    result and installed.exists() and digest(installed) == result["sha256"]
+                    result and installed.is_file() and digest(installed) == result["sha256"]
                 )
-                table_ready = applied and not pipeline["green_cup"].get(
-                    "installation_requires_calibration", True
-                )
-            except (OSError, KeyError, ValueError):
-                result, applied, table_ready = None, False, False
+                table_ready = applied and _table_ready(pipeline, result["sha256"])
+            except (OSError, KeyError, TypeError, ValueError):
+                applied, table_ready = False, False
+            # Job names include a random suffix. Quick consecutive steps can start
+            # within one second, so order the recent records by their actual timestamp.
             records = sorted((self.data / "jobs").glob("*/record.json"), reverse=True)[:30]
-            jobs = [read(p) for p in records]
-            inspection = next(
-                (p.parent for p in records if read(p).get("action") == "inspect"), None
+            recent = sorted(
+                ((read(path), path.parent) for path in records),
+                key=lambda pair: pair[0].get("started", 0),
+                reverse=True,
             )
-            inspected = bool(
-                inspection
-                and read(inspection / "record.json").get("status") == "completed"
-                and read(inspection / "stop.json", {}).get("confirmed")
-                and read(inspection / "frame.json")
-                and len(read(inspection / "progress.json", {}).get("joints_deg", [])) == 7
-            )
-            current = (
-                self.active["job"] if self.active else (records[0].parent if records else None)
-            )
+            jobs = [job for job, _ in recent]
+            inspected = self._inspection_ready()
+            busy = occupied(exclude=[self.active["process"].pid] if self.active else [])
+            handoff_reason = self._handoff_reason(state, busy, inspected)
+            current = self.active["job"] if self.active else (recent[0][1] if recent else None)
             detail = None
             if current:
                 detail = {
@@ -604,13 +734,15 @@ class Service:
                 "root": str(ROOT),
                 "service_pid": os.getpid(),
                 "pipeline_config": str(resolve(self.config["pipeline_config"])),
-                "busy": occupied(exclude=[self.active["process"].pid] if self.active else []),
+                "busy": busy,
+                "handoff_ready": not handoff_reason,
+                "handoff_reason": handoff_reason,
                 "active": self.active is not None,
                 "owns_job": bool(self.active and self.active["owner"] == owner),
                 "recovery_required": self.recovery_required,
                 "job": detail,
                 "jobs": jobs,
-                "inspection_ready": inspected and not self.recovery_required,
+                "inspection_ready": inspected,
                 "inspection_connected": inspection_connected,
                 "visibility": visibility,
                 "state": state,

@@ -7,7 +7,7 @@ single targets are verified point moves, both executed by `manipulation-device`,
 host-wide device lease, checks joint limits and holds the arm when a motion is cancelled.
 pyAgxArm is blocked in this process, so no code path can open CAN beside the framework.
 
-Environment (set by calibrate.sh / calibrate_web.sh):
+Environment (set by scripts/calibrate.sh / scripts/calibrate_web.sh):
   MANIPULATION_PREFIX  installed framework (required)
   MANIPULATION_SITE    site directory (default ~/.local/share/spacemit-manipulation/site)
   MANIPULATION_DEVICE  explicit device configuration instead of the current device, SITE/device.yaml
@@ -54,7 +54,9 @@ for _name in ("framework", "calibration.framework"):
 def _context():
     prefix = os.environ.get("MANIPULATION_PREFIX")
     if not prefix:
-        raise RuntimeError("未设置 MANIPULATION_PREFIX；请用 calibrate.sh 或 calibrate_web.sh 启动")
+        raise RuntimeError(
+            "未设置 MANIPULATION_PREFIX，请用 scripts/calibrate.sh 或 scripts/calibrate_web.sh 启动"
+        )
     layout = json.loads((Path(prefix) / ".spacemit-manipulation.json").read_text())
     modules = str(Path(prefix) / layout["pythondir"])
     if modules not in sys.path:

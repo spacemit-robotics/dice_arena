@@ -92,7 +92,9 @@ def read_resume_dataset(path, board, tcp_name, tcp):
     return manifest, samples
 
 
-def capture_sample(arm, camera, detector, frame_check=None, frame_observer=None):
+def capture_sample(
+    arm, camera, detector, frame_check=None, frame_observer=None, *, check_discarded=True
+):
     from sensors import assert_still
 
     poses = []
@@ -107,7 +109,7 @@ def capture_sample(arm, camera, detector, frame_check=None, frame_observer=None)
     for _ in range(5):
         frame = camera.capture()
         discarded_joints.append(arm.read_joints())
-        if frame_check is not None:
+        if check_discarded and frame_check is not None:
             frame_check(frame)
     start = time.monotonic()
     observations = []

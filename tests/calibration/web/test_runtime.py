@@ -232,7 +232,9 @@ def test_worker_uses_original_solver_without_hardware(tmp_path):
 
 
 @pytest.mark.parametrize("action", ["auto", "first"])
-@pytest.mark.parametrize("observation", ["missing", "partial", "fixed_table", "correct"])
+@pytest.mark.parametrize(
+    "observation", ["missing", "partial", "fixed_table", "correct", "relocated"]
+)
 def test_board_validation_at_capture_not_startup(tmp_path, monkeypatch, action, observation):
     import home_start
 
@@ -241,6 +243,7 @@ def test_board_validation_at_capture_not_startup(tmp_path, monkeypatch, action, 
     import calibrate
     import preview
     import auto_collect
+    from core import pose_matrix
     from calibration.web.worker import install_adapters
 
     job = tmp_path / "job"
@@ -257,7 +260,9 @@ def test_board_validation_at_capture_not_startup(tmp_path, monkeypatch, action, 
         )
     else:
         observed = np.eye(4)
-        if observation == "fixed_table":
+        if observation == "relocated":
+            observed = pose_matrix([0.06, 0, 0, 0, 0, np.deg2rad(20)])
+        elif observation == "fixed_table":
             observed[0, 3] = 0.3
         capture.return_value = (
             {
@@ -302,10 +307,14 @@ def test_board_validation_at_capture_not_startup(tmp_path, monkeypatch, action, 
     capture.assert_not_called()
     frame_check = Mock()
     for attempt in range(2):
-        if observation in ("missing", "partial") or (
-            action == "auto" and observation == "fixed_table"
-        ):
-            with pytest.raises(ValueError):
+        fixed_board_detected = observation == "fixed_table" and attempt == 1
+        if fixed_board_detected:
+            sample, image, vis = capture.return_value
+            moved_flange = pose_matrix([0.02, 0, 0, 0, 0, 0])
+            capture.return_value = (dict(sample, T_base_flange=moved_flange.tolist()), image, vis)
+        if observation in ("missing", "partial") or fixed_board_detected:
+            message = "没有随末端移动" if fixed_board_detected else "board"
+            with pytest.raises(ValueError, match=message):
                 auto_collect.capture_sample(arm, camera, detector, frame_check=frame_check)
             assert (
                 read(job / "capture_frames" / f"attempt_{attempt:04d}" / "capture.json")["status"]
@@ -320,8 +329,35 @@ def test_board_validation_at_capture_not_startup(tmp_path, monkeypatch, action, 
             assert saved["status"] == "capture_validated"
             assert saved["sample"]["frame_archive"].endswith(f"attempt_{attempt:04d}")
         capture.assert_called_with(
-            arm, camera, detector, frame_check=frame_check, frame_observer=ANY
+            arm,
+            camera,
+            detector,
+            frame_check=frame_check,
+            frame_observer=ANY,
+            check_discarded=action != "auto",
         )
+    if observation == "correct":
+        capture.reset_mock()
+        missed = sensors.IncompleteBoardError("No ChArUco markers detected")
+        capture.side_effect = [missed, capture.return_value]
+        if action == "auto":
+            auto_collect.capture_sample(arm, camera, detector, frame_check=frame_check)
+            assert capture.call_count == 2
+            assert read(job / "capture_frames/attempt_0002/capture.json")["status"] == "rejected"
+        else:
+            with pytest.raises(sensors.IncompleteBoardError):
+                calibrate.capture_sample(arm, camera, detector)
+            assert capture.call_count == 1
+        capture.reset_mock()
+        capture.side_effect = missed
+        with pytest.raises(sensors.IncompleteBoardError):
+            auto_collect.capture_sample(arm, camera, detector, frame_check=frame_check)
+        assert capture.call_count == (3 if action == "auto" else 1)
+        capture.reset_mock()
+        capture.side_effect = RuntimeError("Hand board left the drawn image window")
+        with pytest.raises(RuntimeError, match="window"):
+            auto_collect.capture_sample(arm, camera, detector, frame_check=frame_check)
+        assert capture.call_count == 1
     # Return HOME likewise performs readiness without a board visibility gate.
     auto_collect.ensure_can_control(arm)
     assert ready.call_count == 2

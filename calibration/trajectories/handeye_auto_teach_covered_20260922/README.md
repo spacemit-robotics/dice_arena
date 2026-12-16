@@ -17,7 +17,7 @@
 | `calibration_reference.json` | 生成自动轨迹时使用的参考手眼结果 |
 
 - 参考结果的质量标志为 `false`，属于临时结果；须在 `calibration/config/calibration_workflow.json` 中设置 `allow_provisional: true`，才能用它生成计划。
-- 计划文件包含本机绝对路径和源文件摘要，不能跨目录复制；须在目标主机上执行 `bash calibrate.sh plan` 重新生成，见[命令行标定](../../../docs/grasp.md#1-命令行标定)。
+- 计划文件包含本机绝对路径和源文件摘要，不能跨目录复制；须在目标主机上执行 `bash scripts/calibrate.sh plan` 重新生成，见[命令行标定](../../../docs/grasp.md#1-命令行标定)。
 
 ## 使用条件
 

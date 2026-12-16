@@ -34,10 +34,17 @@ install(DIRECTORY algorithms calibration DESTINATION ${CMAKE_INSTALL_DATADIR}/di
     USE_SOURCE_PERMISSIONS PATTERN "__pycache__" EXCLUDE)
 install(DIRECTORY tools DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena
     PATTERN "__pycache__" EXCLUDE PATTERN "*.in" EXCLUDE PATTERN "*.cmake.in" EXCLUDE)
-install(PROGRAMS calibrate.sh calibrate_web.sh calibration_web_service.sh
-    cup_shake.sh dice_arena_service.sh
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena)
-
+foreach(script IN ITEMS calibrate.sh calibrate_web.sh calibration_web_service.sh
+        cup_shake.sh dice_arena_service.sh)
+    install(PROGRAMS scripts/${script} DESTINATION ${CMAKE_INSTALL_DATADIR}/dice_arena/scripts)
+    # Older SDKs and service units invoke these paths. Keep existing launchers on upgrades.
+    install(CODE "
+        set(legacy \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/dice_arena/${script}\")
+        if(NOT EXISTS \"\${legacy}\" AND NOT IS_SYMLINK \"\${legacy}\")
+            file(CREATE_LINK \"scripts/${script}\" \"\${legacy}\" SYMBOLIC)
+        endif()
+    ")
+endforeach()
 
 # The game as the original runs it: backend, web page and local MOSS-TTS with its models.
 install(DIRECTORY game/backend game/web game/tts DESTINATION ${GAME_DESTINATION}
@@ -109,6 +116,11 @@ if(BUILD_TESTING)
         -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p "test_*assets.py")
     add_test(NAME dice_arena_service
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service.py)
+    add_test(NAME dice_arena_session
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_shared_session.py)
+    add_test(NAME dice_arena_booth
+        COMMAND ${Python3_EXECUTABLE} -B -m unittest discover
+            -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p "test_booth*.py")
     add_test(NAME dice_arena_cup_contract
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cup.py)
     set_tests_properties(dice_arena_cup_contract PROPERTIES TIMEOUT 30)
