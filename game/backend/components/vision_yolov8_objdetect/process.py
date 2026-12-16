@@ -83,7 +83,7 @@ def load_runtime_defaults(
 
 # The runtime's ``started`` event declares this protocol.  v2 tightened the
 # stable-observation semantics to pure class-multiset stability (game-level
-# completeness such as "five per side" moved to this provider's count checks),
+# completeness is checked against the configured count per side by this provider),
 # so a v1 binary must fail fast at handshake instead of silently feeding
 # looser observations into the rule layer.
 EVENTS_PROTOCOL = "jsonl-events-v2"

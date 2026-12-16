@@ -43,7 +43,7 @@ def execute(context, args):
         if not context.local("green_cup.json").is_file():
             raise FileNotFoundError(
                 f"{context.local('green_cup.json')} not found; "
-                "complete hand-eye calibration with calibrate.sh apply first"
+                "complete hand-eye calibration with scripts/calibrate.sh apply first"
             )
         context.script(
             context.data("dice_arena") / "tools/configure_site.py",
@@ -58,7 +58,7 @@ def execute(context, args):
         if not context.local("cup_application.json").is_file():
             raise FileNotFoundError(
                 f"{context.local('cup_application.json')} not found; "
-                "generate it with `bash cup_shake.sh configure`"
+                "generate it with `bash scripts/cup_shake.sh configure`"
             )
         arguments = [context.local("cup_application.json"), args.operation, *output]
         if args.operation == "cycle":

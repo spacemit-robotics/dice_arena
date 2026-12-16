@@ -58,7 +58,7 @@ def diagnose_detection_failure(
     """Explain why a detector could not produce a stable adjudication.
 
     This is deliberately evidence-only and game-agnostic.  A game may provide
-    ``vision.expected_count`` (dice uses five per side), while other games can
+    ``vision.expected_count`` for each side, while other games can
     rely on the generic no-object/unstable/geometry classifications.
     """
     evidence = evidence if isinstance(evidence, Mapping) else {}
@@ -147,7 +147,7 @@ def _participants(observation: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _numeric_value(value: Any, participant: str) -> float:
     # A participant may be represented by one class value or a list of
-    # detected values (for example the five dice on one side).
+    # detected values (for example the dice on one side).
     values = value if isinstance(value, (list, tuple)) else [value]
     if not values:
         raise RuleError(f"participant {participant!r} has no numeric values")

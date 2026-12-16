@@ -25,7 +25,9 @@ def _pipewire(*args):
             args, env=env, check=True, capture_output=True, text=True, timeout=3
         ).stdout
     except (OSError, subprocess.SubprocessError) as exc:
-        raise DiceArenaError("无法访问 K3 的 PipeWire 音频设置", "AUDIO_INPUT_UNAVAILABLE", 503) from exc
+        raise DiceArenaError(
+            "无法访问 K3 的 PipeWire 音频设置", "AUDIO_INPUT_UNAVAILABLE", 503
+        ) from exc
 
 
 def _sources():
@@ -45,11 +47,17 @@ def _sources():
                 sources[serial] = (item["id"], name, props.get("node.description") or name)
         elif item.get("props", {}).get("metadata.name") == "default":
             default_name = next(
-                (entry["value"]["name"] for entry in item.get("metadata", [])
-                 if entry["key"] == "default.audio.source" and isinstance(entry.get("value"), dict)),
+                (
+                    entry["value"]["name"]
+                    for entry in item.get("metadata", [])
+                    if entry["key"] == "default.audio.source"
+                    and isinstance(entry.get("value"), dict)
+                ),
                 None,
             )
-    selected = next((serial for serial, (_, name, _) in sources.items() if name == default_name), None)
+    selected = next(
+        (serial for serial, (_, name, _) in sources.items() if name == default_name), None
+    )
     return sources, selected
 
 

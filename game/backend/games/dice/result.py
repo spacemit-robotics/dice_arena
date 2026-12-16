@@ -42,8 +42,8 @@ def project_participant_result(
     """Add role-based fields without changing physical compatibility fields.
 
     The verdict and participant mapping are validated by the shared
-    ``project_roles``; everything below is dice-specific evidence (five pips
-    per side, each 1-6, summed).
+    ``project_roles``; everything below is dice-specific evidence (sum the
+    detected faces on each side, each 1-6).
     """
     roles = project_roles(result, participants)
     sides = normalize_participants(participants)

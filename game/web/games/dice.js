@@ -27,13 +27,14 @@ export function register(engine) {
   let lastRenderedState = '';
   let lastCountdownValue = '';
   let lastRobotFailureReason = '';
+  let recoveryError = '';
 
   // 后端 ui 文案缺省时的前端兜底（正常路径都来自 manifest state_machine.ui）。
   const phaseMeta = {
     rules: ['先听三步小秘诀', '听完后按绿色按钮出发；蓝色按钮可以再听一次，红色按钮返回。'],
     ready: ['握好骰盅，好运要出发啦！', '按下绿色按钮，你和机械臂就会一起开始摇骰。'],
-    rehome: ['机械臂回起点啦', '稍等一下，小搭子正在摆好姿势，下一局马上就绪。'],
-    game_start: ['抓稳骰盅，挑战开始！', '机械臂正在拿好骰盅，准备和你同步开摇。'],
+    rehome: ['正在归位', '请稍候，确认机械臂回到起点后即可开始下一局。'],
+    game_start: ['机械臂正在拿起骰盅', '请握好骰盅，听到口令一起摇。'],
     countdown: ['一起倒数，准备摇！', '机械臂已经就位，倒计时结束后双方同时开始。'],
     shaking: ['摇起来，把好运叫醒！', '机械臂正在摇骰，你也要持续摇动骰盅哦。'],
     stop_call: ['摇好了！', '停！请保持骰子和骰盅位置不动，马上开始判定。'],
@@ -195,35 +196,34 @@ export function register(engine) {
     if (stateName === 'rehome') {
       enterRehomeView();
     } else if (view === 'game_start') {
-      enterGameStartView(stateName === 'arm_check');
+      enterGameStartView(stateName);
     } else if (stateName === 'shake_countdown') {
       enterCountdownView();
     } else if (stateName === 'shaking' || stateName === 'stop_call') {
       // stop_call（摇完喊停）复用 shaking 视图，文案由后端 ui 驱动切换。
       enterShakingView();
     } else if (view === 'arm_failed') {
-      enterArmFailedView();
+      enterArmFailedView(stateName === 'arm_locked');
     }
   }
 
   // ---- 机械臂进度 / 视图布局 ----
+  const armSteps = {
+    home: '正在归位', prepare: '正在定位骰盅', approach: '正在靠近骰盅',
+    grip: '正在握紧骰盅', lift: '正在抬起骰盅', shake: '一起摇起来',
+    lower: '正在放回骰盅', open: '正在松开骰盅', return_home: '正在归位',
+  };
+
   function updateArmProgress(event) {
-    // 抓取发生在过场页/倒计时页、摇骰发生在摇骰页：三行同款进度条各自更新。
-    const rows = [
-      { row: $('armRehomeRow'), text: $('armRehomeText'), step: $('armRehomeStep') },
-      { row: $('armGameStartRow'), text: $('armGameStartText'), step: $('armGameStartStep') },
-      { row: $('armCountdownRow'), text: $('armCountdownText'), step: $('armCountdownStep') },
-      { row: $('armShakingRow'), text: $('armShakingText'), step: $('armShakingStep') },
-    ];
-    for (const { row, text, step } of rows) {
-      if (!row || row.classList.contains('hidden')) continue;
-      if (event.zh) text.textContent = event.zh;
-      if (event.phase === 'AUTO_RETRY') {
-        step.textContent = '';
-      } else if (event.progress) {
-        step.textContent = event.progress;
-      }
-    }
+    const prefix = {
+      rehome: 'armRehome', game_start: 'armGameStart',
+      shaking: 'armShaking', stop_call: 'armShaking',
+    }[lastRenderedState];
+    if (!prefix) return;
+    const label = event.zh || armSteps[event.phase];
+    if (label) $(prefix + 'Text').textContent = label;
+    // The cup runtime uses numeric 0/1 for phase start/end, not a step number.
+    $(prefix + 'Step').textContent = typeof event.progress === 'string' ? event.progress : '';
   }
 
   function resetArmProgressRows() {
@@ -243,33 +243,47 @@ export function register(engine) {
   function enterRehomeView() {
     // 离开结果页的归位过场：臂进度行可见（显示"手势 home"）。
     const row = $('armRehomeRow');
+    $('armRehomeText').textContent = '正在确认归位';
+    $('armRehomeStep').textContent = '';
     if (row) row.classList.remove('hidden');
   }
 
-  function enterGameStartView(checkingArm) {
-    $('gameStartText').textContent = checkingArm ? '正在检查机械臂' : '游戏开始！';
-    $('armGameStartText').textContent = checkingArm ? '正在确认 CAN 控制和七轴关节限位' : '机械臂准备中';
+  function enterGameStartView(stateName) {
+    $('gameStartText').textContent = stateName === 'game_start' ? '正在拿起骰盅' : '正在检查机械臂';
+    $('armGameStartText').textContent = {
+      arm_check: '正在检查连接和关节状态',
+      arm_recovering: '正在重新检查机械臂和灵巧手',
+      game_start: '正在定位骰盅',
+    }[stateName] || '机械臂准备中';
+    $('armGameStartStep').textContent = '';
     const row = $('armGameStartRow');
     if (row) row.classList.remove('hidden');
   }
 
   function enterCountdownView() {
-    // 三二一倒计时 + 抓取进度行（抓取偶发偏慢时仍可见）。
+    $('armCountdownText').textContent = '准备一起摇';
+    $('armCountdownStep').textContent = '';
     const row = $('armCountdownRow');
     if (row) row.classList.remove('hidden');
   }
 
   function enterShakingView() {
+    const placing = lastRenderedState === 'stop_call';
     const title = $('shakingTitle');
-    if (title) title.textContent = '摇骰进行中';
+    if (title) title.textContent = placing ? '停！' : '摇骰进行中';
+    $('armShakingText').textContent = placing ? '正在放回骰盅并归位' : '一起摇起来';
+    $('armShakingStep').textContent = '';
     const armRow = $('armShakingRow');
     if (armRow) armRow.classList.remove('hidden');
   }
 
   function friendlyRobotFailure(reason) {
     const text = String(reason || '');
+    if (text === 'incomplete or stale arm feedback') {
+      return '未读到完整、最新的机械臂关节数据。请检查 CAN 连接后再试。';
+    }
     if (text.includes('Hand start')) {
-      return '机械臂手指位置校验未通过（摇骰后的正常扰动），按蓝色按钮重试即可恢复。';
+      return '手指位置检查未通过，请工作人员检查灵巧手后重试。';
     }
     if (text.includes('interrupted') || text.includes('timed out')) {
       return '机械臂动作被中断或超时，可按蓝色按钮重试。';
@@ -277,9 +291,14 @@ export function register(engine) {
     return text ? `机械臂未能完成动作：${text}` : '机械臂未能完成动作，可按蓝色按钮重试。';
   }
 
-  function enterArmFailedView() {
+  function enterArmFailedView(locked) {
+    $('armRetry').classList.toggle('hidden', locked);
+    $('armRetry').textContent = lastRenderedState === 'rehome_failed' ? '重试归位' : '机械臂重试';
+    $('armRecover').classList.toggle('hidden', !locked);
     // robot_result 观察事件可能已滑出事件窗，用记录的原因兜底。
-    $('armFailedStatus').textContent = friendlyRobotFailure(lastRobotFailureReason);
+    $('armFailedStatus').textContent = locked
+      ? recoveryError || '确认空手后重新检查。检查通过后，按绿色按钮开始新一局。'
+      : friendlyRobotFailure(lastRobotFailureReason);
   }
 
 
@@ -366,9 +385,8 @@ export function register(engine) {
       // adjudicate, so count must never read above the threshold. Clamping
       // keeps an older runtime binary from showing "48/30".
       const shownCount = required > 0 ? Math.min(count, required) : count;
-      $('analysisStatus').textContent = shownCount > 0 && required > 0
-        ? `YOLOv8 正在检测双方各 5 颗骰子，并等待稳定帧（${shownCount}/${required}）…`
-        : 'YOLOv8 正在检测双方各 5 颗骰子，并等待稳定帧…';
+      const progress = shownCount > 0 && required > 0 ? `（${shownCount}/${required}）` : '';
+      $('analysisStatus').textContent = `正在识别双方各 3 颗骰子，请保持骰盅不动${progress}…`;
     } else if (event.phase === 'holding') {
       const remaining = Number(event.remaining_ms);
       $('stepDetect').classList.add('active');
@@ -434,12 +452,19 @@ export function register(engine) {
     if (event.event === 'video') {
       startVisionStream(event);
     } else if (event.event === 'robot') {
-      // 机械臂阶段进度（provider 的 phase_started 直译：zh + n/10）。
+      // Reconnect snapshots can contain the previous phase's last observation.
+      if (event.state_version != null && snapshot?.state_version != null
+          && event.state_version !== snapshot.state_version) return;
       updateArmProgress(event);
     } else if (event.event === 'robot_result') {
       // 完成结果只用于失败页文案；路由本身由后端状态机完成。
       if (typeof event.route === 'string' && event.route.endsWith('.failed')) {
         lastRobotFailureReason = event.reason || '';
+        recoveryError = event.command === 'recover_round'
+          ? `重新检查未通过。${event.reason || '请检查设备后再试。'}` : '';
+        if (['arm_failed', 'arm_check_failed', 'arm_locked', 'rehome_failed'].includes(lastRenderedState)) {
+          enterArmFailedView(lastRenderedState === 'arm_locked');
+        }
       }
     } else if (event.event === 'phase' || event.event === 'progress') {
       updateAnalysisProgress(event);
@@ -490,6 +515,16 @@ export function register(engine) {
     newRound: () => submitIntent('new_round'),
     backToGames: () => submitIntent('back'),
     armRetry: () => submitIntent('retry'),
+    armRecover: async () => {
+      const button = $('armRecover');
+      if (lastRenderedState !== 'arm_locked' || button.disabled) return;
+      button.disabled = true;
+      try {
+        await submitIntent('confirm_empty');
+      } finally {
+        button.disabled = false;
+      }
+    },
     armBack: () => submitIntent('back'),
   };
 
@@ -498,7 +533,8 @@ export function register(engine) {
       // 红键/Esc 与屏幕上的红色按钮同义。摇骰中（shaking/stop_call）无动作
       // ——机械臂摇物理上不应被打断，等臂完成事件自然推进（2026-09-24
       // 人工摇骰模式移除后，摇骰环节只剩机械臂一条路）。
-      if (['rules', 'ready', 'result', 'arm_failed'].includes(state.phase) || lastRenderedState === 'arm_check') {
+      if (['rules', 'ready', 'result', 'arm_failed'].includes(state.phase)
+          || ['arm_check', 'arm_recovering'].includes(lastRenderedState)) {
         submitIntent('back');
       } else if (state.phase === 'analysis' && analysisFailureVisible()) submitIntent('back');
       return;
@@ -515,7 +551,7 @@ export function register(engine) {
     if (event.key === 'ArrowDown') {
       if (state.phase === 'rules') handlers.repeatRules();
       else if (state.phase === 'analysis' && analysisFailureVisible()) submitIntent('retry');
-      else if (state.phase === 'arm_failed') handlers.armRetry();
+      else if (state.phase === 'arm_failed' && lastRenderedState !== 'arm_locked') handlers.armRetry();
       return;
     }
   }
@@ -532,6 +568,7 @@ export function register(engine) {
     agentDice = [];
     $('resultSubtitle').classList.remove('hidden');
     lastRobotFailureReason = '';
+    recoveryError = '';
     resetArmProgressRows();
     $('analysisFailureActions').classList.add('hidden');
     document.querySelector('.analysis-spinner')?.classList.remove('hidden');
@@ -581,7 +618,10 @@ export function register(engine) {
         // analysis_failed → analysis）需要显式映射，否则会隐藏全部视图。
         const viewOverrides = {
           arm_check: { view: 'game_start' },
+          arm_recovering: { view: 'game_start' },
           arm_check_failed: { view: 'arm_failed' },
+          rehome_failed: { view: 'arm_failed' },
+          arm_locked: { view: 'arm_failed' },
           shake_countdown: { view: 'countdown' },
           stop_call: { view: 'shaking' },
           arm_failed: { view: 'arm_failed' },

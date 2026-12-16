@@ -156,7 +156,7 @@
         <!-- 游戏规则 -->
         <section class="view hidden" data-view="rules">
           <div class="rules-list">
-            <div class="rules-item"><span>01</span><div><strong>摆好骰盅</strong><p>把双方骰盅放进指定区域，准备好就按绿色按钮。</p></div></div>
+            <div class="rules-item"><span>01</span><div><strong>摆好骰盅</strong><p>每盅装 3 颗骰子，摆进指定区域后按绿色按钮。</p></div></div>
             <div class="rules-item"><span>02</span><div><strong>一起摇起来</strong><p>跟着倒计时，与机械臂同时开摇、同时停下。</p></div></div>
             <div class="rules-item"><span>03</span><div><strong>揭晓好运</strong><p>摇完别碰骰子，交给视觉侦探数点数、判胜负。</p></div></div>
           </div>
@@ -169,7 +169,7 @@
 
         <!-- 机械臂归位（离开结果页时先回初始姿态） -->
         <section class="view hidden" data-view="rehome" aria-label="机械臂归位中">
-          <h2 class="view-title">机械臂回起点啦</h2>
+          <h2 class="view-title">正在归位</h2>
           <div class="arm-progress hidden" id="armRehomeRow" aria-live="polite">
             <span class="arm-robot" aria-hidden="true">🦾</span>
             <span id="armRehomeText">机械臂准备中</span>
@@ -197,7 +197,7 @@
           </div>
         </section>
 
-        <!-- 倒计时（摇骰三二一；下方并行显示机械臂抓取进度） -->
+        <!-- 抓杯完成后倒计时 -->
         <section class="view hidden" data-view="countdown">
           <div class="countdown-number" id="countdownNumber">3</div>
           <div class="arm-progress" id="armCountdownRow" aria-live="polite">
@@ -225,6 +225,7 @@
           <div class="view-actions">
             <button class="btn-pill btn-red" id="armBack" type="button">退出本局</button>
             <button class="btn-circle btn-blue" id="armRetry" type="button" aria-keyshortcuts="ArrowDown">机械臂重试</button>
+            <button class="btn-pill btn-blue hidden" id="armRecover" type="button">确认空手并重试</button>
           </div>
         </section>
 
