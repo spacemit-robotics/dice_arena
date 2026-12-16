@@ -137,12 +137,12 @@ class GreenCupPlanner:
         # Validation is offline. The instance constructor starts the legacy startup claim: never
         # call it.
         self.g = pipeline.validate(self.cfg)
-        # The application's own gate: `calibrate.sh apply` sets it, and only a table registration
-        # against the new calibration clears it; table() below checks that binding by hash.
+        # `scripts/calibrate.sh apply` sets this gate. Only a table registration against the
+        # new calibration clears it. table() below checks that binding by hash.
         if self.g.get("installation_requires_calibration", False):
             raise ValueError(
-                "相机/基座重新安装：请先完成新手眼标定、桌面板登记及桌面参数更新（calibrate.sh "
-                "apply）"
+                "相机/基座重新安装：请先完成新手眼标定、桌面板登记及桌面参数更新"
+                "（scripts/calibrate.sh apply）"
             )
         self.workflow = object.__new__(pipeline.Workflow)
         work = self.workflow
@@ -403,6 +403,7 @@ class GreenCupPlanner:
                 def position(t):
                     x = min(1.0, t / duration)
                     return 10 * x**3 - 15 * x**4 + 6 * x**5
+
             peak = max(peak, normalized * max(abs(b - a) for a, b in zip(begin, target)))
             count = max(1, math.ceil(duration * KNOT_HZ))
             for i in range(1, count + 1):

@@ -23,12 +23,12 @@
 在应用目录 `application/native/dice_arena` 下执行：
 
 ```bash
-bash dice_arena_service.sh component start tts_moss_nano
-bash dice_arena_service.sh component health tts_moss_nano
-bash dice_arena_service.sh component stop tts_moss_nano
+bash scripts/dice_arena_service.sh component start tts_moss_nano
+bash scripts/dice_arena_service.sh component health tts_moss_nano
+bash scripts/dice_arena_service.sh component stop tts_moss_nano
 ```
 
-`bash dice_arena_service.sh run` 启动游戏前会自动启动语音服务，通常无需手动执行 `start`。
+`bash scripts/dice_arena_service.sh run` 启动游戏前会自动启动语音服务，通常无需手动执行 `start`。
 
 ## 配置
 

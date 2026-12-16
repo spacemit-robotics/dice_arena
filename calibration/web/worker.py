@@ -225,7 +225,7 @@ def install_adapters(job, request, config, on_motion_ready=None):
     import sensors
     import calibrate
     import preview
-    from core import distance, inverse, matrix
+    from core import distance, matrix
 
     base_camera, base_arm = sensors.RealSenseCamera, sensors.ArmFeedback
     cameras = []
@@ -292,19 +292,6 @@ def install_adapters(job, request, config, on_motion_ready=None):
     def validate_capture(*args, **kwargs):
         sample, image, vis = original_capture(*args, **kwargs)
         if request["action"] == "auto":
-            # Validate the actual settled sample, not the initial/HOME pose,
-            # where the end-effector board is allowed to be outside the image.
-            plan = read(resolve(config["plan"]))
-            cal = read(plan["calibration"])
-            expected = (
-                inverse(matrix(cal["T_base_camera"]))
-                @ matrix(sample["T_base_flange"])
-                @ matrix(cal["T_flange_tcp"])
-                @ matrix(cal["T_tcp_board"])
-            )
-            pos, angle = distance(expected, matrix(sample["T_camera_board"]))
-            if pos > 0.04 or angle > 15:
-                raise ValueError("采样姿态的末端板位置与示教安装不一致；请遮挡桌面板并检查末端板")
             event(job / "detection.json", detected=True, quality=sample["quality"])
         for old in previous:
             arm_change = distance(matrix(old["T_base_flange"]), matrix(sample["T_base_flange"]))
@@ -320,7 +307,7 @@ def install_adapters(job, request, config, on_motion_ready=None):
 
     attempt_count = 0
 
-    def checked_capture(*args, **kwargs):
+    def archived_capture(*args, **kwargs):
         from calibration.web.frame_archive import FrameArchive
 
         nonlocal attempt_count
@@ -328,7 +315,12 @@ def install_adapters(job, request, config, on_motion_ready=None):
         attempt_count += 1
         archive = FrameArchive(path)
         try:
-            sample, image, vis = validate_capture(*args, **kwargs, frame_observer=archive.record)
+            sample, image, vis = validate_capture(
+                *args,
+                **kwargs,
+                frame_observer=archive.record,
+                check_discarded=request["action"] != "auto",
+            )
             sample["frame_archive"] = str(path)
             archive.finish(
                 "capture_validated",
@@ -339,6 +331,18 @@ def install_adapters(job, request, config, on_motion_ready=None):
         except BaseException as exc:
             archive.finish("rejected", error=str(exc) or type(exc).__name__)
             raise
+
+    def checked_capture(*args, **kwargs):
+        # Retry at this pose, never replay motion. Every attempt records the rejected
+        # frame and must independently pass stillness, all three frames and visibility.
+        attempts = 3 if request["action"] == "auto" else 1
+        for attempt in range(1, attempts + 1):
+            try:
+                return archived_capture(*args, **kwargs)
+            except sensors.IncompleteBoardError as exc:
+                if attempt == attempts:
+                    raise
+                event(job / "detection.json", detected=False, reason=str(exc), retry=attempt)
 
     calibrate.capture_sample = checked_capture
     import auto_collect
@@ -494,8 +498,9 @@ def main():
                 arm = base_arm()
                 proof = confirm_stationary(arm)
                 event(job / "stop.json", **proof)
-                if action in MOTION or action == "inspect":
-                    reconcile_home(job, config, proof)
+                # Read-only evidence for handing the device back to the game. Even a
+                # non-motion job may follow a manual adjustment or a long table capture.
+                reconcile_home(job, config, proof)
             except Exception as exc:
                 event(job / "stop.json", confirmed=False, error=str(exc))
                 outcome["needs_device_check"] = True

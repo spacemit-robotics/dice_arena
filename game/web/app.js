@@ -262,7 +262,10 @@ function armIdleReturn() {
 }
 
 function setIdleReturn(armed) {
-  if (typeof sharedSession !== 'undefined' && sharedSession?.shared) return;
+  if (typeof sharedSession !== 'undefined' && sharedSession?.shared) {
+    sharedSession.watchProgress(!armed);
+    return;
+  }
   idleReturnArmed = armed === true;
   if (idleReturnArmed) armIdleReturn();
   else clearIdleReturn();
@@ -1005,6 +1008,8 @@ function createRoundClient(gameId, handlers) {
 
   function ingest(snapshot) {
     if (closed) return;
+    if (sharedSession?.shared && (snapshot.round_id !== roundId
+        || snapshot.revision < currentSnapshot?.revision)) return;
     currentSnapshot = snapshot;
     if (typeof sharedSession !== 'undefined' && sharedSession?.shared) {
       if (firstSharedSnapshot) {
@@ -1049,6 +1054,10 @@ function createRoundClient(gameId, handlers) {
     if (typeof sharedSession !== 'undefined' && sharedSession?.shared) {
       detachSessionRound?.();
       detachSessionRound = sharedSession.subscribeRound(roundId, ingest);
+      // The session already carries a full snapshot. Subscribe before rendering
+      // it so that even an incomplete initial response cannot strand the page.
+      const latest = sharedSession.snapshot;
+      if (latest?.round_id === roundId && latest.round) ingest(latest.round);
       return;
     }
     if (source) source.close();
@@ -1102,28 +1111,41 @@ function createRoundClient(gameId, handlers) {
     closed = false;
     lastSequence = 0;
     firstSharedSnapshot = true;
-    currentSnapshot = await requestJson(`/api/game/rounds/${id}`);
-    ingest(currentSnapshot);
-    if (closed) return currentSnapshot;
-    subscribe();
+    currentSnapshot = null;
     if (typeof sharedSession !== 'undefined' && sharedSession?.shared) {
+      subscribe();
+      if (!currentSnapshot) {
+        // Keep both the stream and read-only progress polling alive while the
+        // fallback GET is pending or offline. A newer snapshot always wins.
+        sharedSession.watchProgress(true);
+        requestJson(`/api/game/rounds/${id}`).then(initial => {
+          if (!currentSnapshot && roundId === id && sharedSession.snapshot?.round_id === id
+              && initial.round_id === id) ingest(initial);
+        }).catch(() => { /* Wait for the session to resynchronize. */ });
+      }
       requestJson(`/api/game/rounds/${id}/speech/current`).then((audio) => {
         if (roundId === id && !closed && audio.directive && audio.directive.directive_id !== lastAudioDirective) {
           lastAudioDirective = audio.directive.directive_id;
           handlers.onSpeech?.(audio.directive);
         }
       }).catch(console.error);
+    } else {
+      ingest(await requestJson(`/api/game/rounds/${id}`));
+      if (!closed) subscribe();
     }
     return currentSnapshot;
   }
 
   async function submitIntent(intent, payload = {}) {
     if (typeof sharedSession !== 'undefined' && sharedSession?.shared) {
-      if (intent === 'speech_started' || intent === 'speech_done') return currentSnapshot;
+      if (!currentSnapshot || intent === 'speech_started' || intent === 'speech_done') {
+        return currentSnapshot;
+      }
       const result = await sharedSession.action('intent', { round_id: roundId,
         state: currentSnapshot?.state, state_version: currentSnapshot?.state_version,
         intent, payload });
-      if (result.round && result.round_id === roundId) ingest(result.round);
+      // The subscription already received accepted snapshots. A late HTTP
+      // response must not rewind a more recent push (e.g. grasp -> arm_check).
       return result.round;
     }
     if (!roundId) throw new Error('对局尚未创建');
@@ -1176,6 +1198,13 @@ function createRoundClient(gameId, handlers) {
 
 // ---- 网络 ----
 async function requestJson(url, options = {}) {
+  if (url === '/api/session/actions' && window.boothNav === true && options.body
+      && JSON.parse(options.body).intent === 'confirm_empty') {
+    if (!window.confirm('请确认机械臂已停稳、灵巧手已张开且未持杯、骰盅已放好、工作区内无人。确认后重新检查设备。')) {
+      throw Object.assign(new Error('已取消检查'), { code: 'BOOTH_CANCEL', silent: true });
+    }
+    options.headers = { ...options.headers, 'X-Booth-Confirmed': '1' };
+  }
   const response = await fetch(url, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
@@ -1528,7 +1557,19 @@ document.addEventListener('keydown', (event) => {
   if (activeGame && activeGame.onKey) activeGame.onKey(event);
 });
 
-async function loadGames() {
+function takeBoothDiceEntry() {
+  // Only the exhibition gateway injects the navigation script. Consume the
+  // hint before any network request so refresh and reconnection cannot replay it.
+  if (window.boothNav !== true) return false;
+  const url = new URL(window.location.href);
+  const starts = url.searchParams.getAll('start');
+  if (url.pathname !== '/' || starts.length !== 1 || starts[0] !== 'dice') return false;
+  url.searchParams.delete('start');
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  return true;
+}
+
+async function loadGames(openingDice) {
   try {
     const payload = await requestJson('/api/games');
     games = Array.isArray(payload.games) ? payload.games : [];
@@ -1539,7 +1580,14 @@ async function loadGames() {
     };
     applyStandbySettings(payload.standby);
     renderGameList();
-    sharedSession = createSessionClient({ requestJson, onSnapshot: applySessionSnapshot });
+    sharedSession = createSessionClient({
+      requestJson,
+      onSnapshot(snapshot) {
+        // Skip the initial hall snapshot while opening the rules. An existing
+        // round always wins, including one entered by another screen.
+        if (!openingDice || snapshot.round_id) applySessionSnapshot(snapshot);
+      },
+    });
     try {
       await sharedSession.connect();
     } catch (error) {
@@ -1548,15 +1596,34 @@ async function loadGames() {
       if (error.code !== 'UNKNOWN_ERROR') throw error;
       sharedSession = null;
     }
-    if (!sharedSession?.shared) selectDefaultGame();
+    if (!sharedSession?.shared) {
+      selectDefaultGame();
+    } else if (openingDice && !sharedSession.snapshot.round_id
+        && ['standby', 'select'].includes(sharedSession.snapshot.phase)
+        && games.some(game => game.id === 'dice' && game.enabled)) {
+      // Enter only. The player still confirms the rules and starts the arm.
+      await sessionAction('enter', { game: 'dice' });
+    }
   } catch (error) {
     console.error('Failed to load game list:', error);
     toast('游戏列表加载失败，请检查后端 /api/games');
+  } finally {
+    if (openingDice) {
+      openingDice = false;
+      if (!sharedSession?.shared) setPhase('select');
+      else if (!sharedSession.snapshot.round_id) applySessionSnapshot(sharedSession.snapshot);
+    }
   }
 }
 
-setPhase('select');
-loadGames().then(() => {
+const boothDiceEntry = takeBoothDiceEntry();
+if (boothDiceEntry) {
+  views.forEach(view => view.classList.add('hidden'));
+  setPhase('opening', ['正在进入摇骰子', '请稍候。']);
+} else {
+  setPhase('select');
+}
+loadGames(boothDiceEntry).then(() => {
   if (sharedSession?.shared) return;
   // boot_standby=true：页面加载即待机（设备就绪的舞台状态）；false 停在列表
   // 并直接开语音选游戏监听。

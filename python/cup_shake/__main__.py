@@ -77,7 +77,8 @@ def execute(args):
             print(f"{operation}失败：{result.get('reason', '见详细日志')}", flush=True)
             if result.get("state") == "fault":
                 print(
-                    "任务已锁定。请检查机械臂、灵巧手和杯子，处理后运行 bash cup_shake.sh reset。",
+                    "任务已锁定。请检查机械臂、灵巧手和杯子，"
+                    "处理后运行 bash scripts/cup_shake.sh reset。",
                     flush=True,
                 )
         return False

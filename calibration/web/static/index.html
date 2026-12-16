@@ -28,6 +28,10 @@
           <span class="nav-symbol" aria-hidden="true">03</span
           ><span>相机位置变了<small>通过桌面固定板恢复位置</small></span>
         </button>
+        <button type="button" data-mode="home">
+          <span class="nav-symbol" aria-hidden="true">04</span
+          ><span>检查与归位<small>确认机械臂是否已在 HOME</small></span>
+        </button>
       </nav>
       <div class="sidebar-bottom">
         <span class="small-dot" aria-hidden="true"></span> 固定相机 · 末端标定板
@@ -72,8 +76,8 @@
               </svg>
               <div id="camera-empty" class="empty-state">
                 <span class="camera-icon" aria-hidden="true">▣</span>
-                <h3>先检查设备，再开始标定</h3>
-                <p>检查连接时机械臂不移动。</p>
+                <h3 id="camera-empty-title">先检查设备，再开始标定</h3>
+                <p id="camera-empty-detail">检查连接时机械臂不移动。</p>
                 <button type="button" class="primary" id="inspect-start">
                   连接并检查设备
                 </button>
@@ -98,7 +102,7 @@
               </div>
             </div>
             <p id="detection-reason" class="caption">
-              采手眼数据时，末端板必须固定牢固，并遮挡桌面固定板。
+              请先检查设备连接。
             </p>
           </section>
           <section class="panel guide-panel" aria-labelledby="step-title">
@@ -295,6 +299,10 @@
       <form id="confirm-form">
         <h2 id="confirm-title">确认开始</h2>
         <p id="confirm-description"></p>
+        <label class="check" id="workspace-confirm" hidden>
+          <input id="workspace-checked" type="checkbox" />
+          <span>我已在现场确认机械臂停稳、灵巧手未持杯，运动范围内无人且无障碍物。</span>
+        </label>
         <div id="quality-confirm" hidden>
           <div id="quality-detail" class="notice"></div>
           <label class="check"

@@ -26,7 +26,6 @@
     select: '骰王挑战赛', rules: '三步，开始挑战。',
     ready: '握好骰盅，准备开始。', rehome: '下一局，马上就绪。',
     game_start: '挑战开始。', countdown: '一起倒数，准备摇。',
-    arm_failed: '机械臂动作未完成。',
   };
   const labels = {
     startGame: '开始挑战', confirmRules: '准备好了', repeatRules: '重听规则',

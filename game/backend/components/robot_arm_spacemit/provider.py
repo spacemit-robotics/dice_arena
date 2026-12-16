@@ -89,6 +89,9 @@ class SpacemitRobotProvider(RobotProvider):
     def prepare_round(self, *, on_event, is_cancelled, timeout_seconds=None):
         return self._command("prepare_round", on_event, is_cancelled, timeout_seconds)
 
+    def recover_round(self, *, on_event, is_cancelled, timeout_seconds=None):
+        return self._command("recover_round", on_event, is_cancelled, timeout_seconds)
+
     def shake_dice(self, *, on_event, is_cancelled, timeout_seconds=None):
         return self._command("shake_dice", on_event, is_cancelled, timeout_seconds)
 

@@ -7,7 +7,7 @@ const tab = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
 ).join("");
 let state,
   csrf = "",
-  mode = "first",
+  mode = requestedMode(window.location.search),
   stepIndex = 0,
   sending = false,
   pendingAction = null;
@@ -30,6 +30,7 @@ const labels = {
   table: "重试桌面登记",
 };
 const workflows = {
+  home: ["inspect", "home"],
   first: ["inspect", "first", "window", "plan", "auto", "register", "apply"],
   auto: ["inspect", "plan", "auto", "register", "apply"],
   restore: ["inspect", "restore", "apply"],
@@ -71,9 +72,9 @@ const copy = {
     "沿示教路线采样，完成后回 HOME 并将灵巧手归零。开始时无需看见标定板。",
     "开始自动标定",
     [
-      "末端板安装关系与示教时一致，桌面板已遮挡",
-      "已检查 HOME 和采样路线；各采样点整板可见",
-      "相机、基座和周围障碍物的位置与示教时一致",
+      "末端标定板已固定，桌面板已遮挡",
+      "已检查 HOME 和采样路线，各采样点整板可见",
+      "相机已固定，机械臂运动范围内无障碍物",
     ],
   ],
   register: [
@@ -99,7 +100,6 @@ const copy = {
     [
       "末端标定板已拆除，机械臂已在 HOME",
       "机械臂侧桌面已露出，桌布颜色配置正确，相机与基座保持不动",
-      "已核对页面底部的应用配置路径",
     ],
   ],
   table: [
@@ -109,12 +109,38 @@ const copy = {
     ["末端板已拆除，机械臂已在 HOME，机械臂侧桌面已露出"],
   ],
 };
-const titles = { first: "首次安装", auto: "重新标定", restore: "相机位置变了" };
+const titles = { first: "首次安装", auto: "重新标定", restore: "相机位置变了", home: "检查与归位" };
 const subtitles = {
+  home: "先检查设备，已在 HOME 时无需重复归位。",
   first: "按步骤完成示教、采样和标定。",
   auto: "沿已保存的路线重新标定。",
   restore: "通过桌面固定板恢复相机位置。",
 };
+function requestedMode(search) {
+  const value = new URLSearchParams(search).get("mode");
+  return ["first", "auto", "restore", "home"].includes(value) ? value : "first";
+}
+function nextAfterInspect(workflow, current) {
+  if (workflow === "auto") return current?.actions.auto?.ready ? "auto" : "plan";
+  return workflow;
+}
+function quickCheck(entry, current) {
+  return entry !== "first" && current.active && current.owns_job &&
+    current.job?.action === "inspect" && current.inspection_connected;
+}
+function boardHint(action) {
+  if (["restore", "register"].includes(action))
+    return "请露出桌面固定板，确保整块板清晰可见，并保持相机和基座不动。";
+  if (["apply", "table"].includes(action)) return "请拆除末端板，露出机械臂侧桌面。";
+  if (action === "home") return "归位前请确认灵巧手未持杯，工作区无人。";
+  if (action === "inspect") return "设备检查只读取相机和机械臂反馈，无需识别标定板。";
+  return "采手眼数据时，末端板必须固定牢固，并遮挡桌面固定板。";
+}
+function nextIndex() {
+  return step() === "inspect"
+    ? workflows[mode].indexOf(nextAfterInspect(mode, state))
+    : Math.min(stepIndex + 1, workflows[mode].length - 1);
+}
 function text(id, value) {
   if ($(id).textContent !== String(value)) $(id).textContent = value;
 }
@@ -163,12 +189,15 @@ async function refresh() {
     state = await response.json();
     csrf = state.csrf;
     render();
+    if (!pendingInspectionAdvance && mode !== "first" && step() === "inspect" &&
+        quickCheck(requestedMode(window.location.search), state))
+      await guarded(finishStep)();
     if (pendingInspectionAdvance && !state.active) {
       const pending = pendingInspectionAdvance;
       pendingInspectionAdvance = null;
       if (state.job?.id === pending.job && state.job.status === "completed" &&
           state.job.stop?.confirmed && state.inspection_ready && mode === pending.mode && step() === "inspect")
-        selectStep(Math.min(stepIndex + 1, workflows[mode].length - 1));
+        selectStep(nextIndex());
     }
   } catch (error) {
     text("connection", "服务连接中断");
@@ -228,14 +257,19 @@ function completionFor(action) {
   if (["auto", "register", "apply"].includes(action) && state.state?.home_required) return null;
   if (action === "inspect") return state.inspection_ready && !state.busy.length
     ? { title: "设备检查已完成", message: "设备已就绪，可进入下一步。" } : null;
+  if (action === "home") return state.handoff_ready
+    ? { title: "机械臂已在 HOME", message: "已确认机械臂停稳，无需重复归位。" } : null;
+  if (action === "plan" && state.actions.auto?.ready === false) return null;
   if (action === "window") return state.state?.teaching_dataset && state.actions.plan?.ready
     ? { title: "可见范围已保存", message: "请继续生成自动采样路线。" } : null;
   const attempts = state.jobs || [];
   const job = attempts.find((j) => j.action === action || (action === "apply" && j.action === "table"));
+  if (action === "plan" && !job && state.actions.auto?.ready)
+    return {title: "已验证保存的路线", message: "可直接进入自动采样。"};
   if (!job || job.status !== "completed" || job.needs_device_check) return null;
   const upstream = {
-    first: [], plan: ["first"], auto: ["first", "plan"],
-    register: ["first", "auto", "solve", "restore"], restore: ["register"],
+    first: ["inspect"], plan: ["first"], auto: ["inspect", "first", "plan"],
+    register: ["first", "auto", "solve", "restore"], restore: ["inspect", "register"],
     apply: ["first", "auto", "solve", "restore", "register"],
   }[action] || [];
   if (attempts.some((j) => upstream.includes(j.action) && j.started > job.started)) return null;
@@ -255,11 +289,13 @@ function completionFor(action) {
 }
 function renderCompletion(action) {
   const done = completionFor(action);
-  const next = workflows[mode][stepIndex + 1];
+  const next = workflows[mode][nextIndex()];
   $("completion-notice").hidden = !done;
   if (done) {
     text("completion-title", "✓ " + done.title);
     let message = done.message;
+    if (action === "home" && $("back-booth")) message += " 设备检查已完成，可以返回展台。";
+    if (action === "inspect" && next === "auto") message += " 已验证保存的路线，无需重新生成。";
     if (action === "auto" && state.state?.home_return?.confirmed) {
       message += " 已回 HOME 并确认静止。";
       if (state.state?.hand_home?.command_sent) message += " 灵巧手归零指令已发送。";
@@ -278,8 +314,10 @@ function renderCompletion(action) {
   buttons.forEach((button, i) => {
     const completed = !!completionFor(workflows[mode][i]);
     button.classList.toggle("step-done", completed);
-    button.classList.toggle("step-next", !!done && i === stepIndex + 1);
-    button.querySelector(".step-status").textContent = completed ? " · 已完成" : done && i === stepIndex + 1 ? " · 下一步" : "";
+    const upcoming = !!done && i === nextIndex() && i !== stepIndex;
+    button.classList.toggle("step-next", upcoming);
+    button.querySelector(".step-status").textContent = completed ? " · 已完成" : upcoming ? " · 下一步" : "";
+    button.disabled = state.active || sending || (action === "register" && i > stepIndex && !done);
   });
   return done;
 }
@@ -291,6 +329,13 @@ function renderControls() {
     own = state.owns_job;
   const readiness = state.actions[action];
   const completed = renderCompletion(action);
+  if ($("back-booth")) $("back-booth").hidden = active || sending;
+  for (const button of document.querySelectorAll("[data-mode]")) button.disabled = active || sending;
+  const inspecting = action === "inspect" || state.recovery_required;
+  $("inspect-start").hidden = !inspecting;
+  text("camera-empty-title", inspecting ? "请先检查设备" : completed?.title || copy[action][0]);
+  text("camera-empty-detail", inspecting ? "检查连接时机械臂不移动。" : completed?.message || boardHint(action));
+  text("detection-reason", boardHint(action));
   if (completed) badge("job-badge", "本次操作已完成", "good");
   text("step-title", completed ? completed.title : copy[action][0]);
   text("step-description", completed ? "本步骤已完成。" : copy[action][1]);
@@ -313,7 +358,7 @@ function renderControls() {
     reason = "设备被其他程序占用，请先正常退出原程序，再点击“重新检测”。";
   else if (state.recovery_required && hardware && action !== "inspect")
     reason = "上次设备状态未确认，请先完成设备检查。";
-  else if (state.state?.home_required && ["auto", "register", "apply"].includes(action))
+  else if (state.state?.home_required && ["register", "apply"].includes(action))
     reason = state.state?.hand_home_required
       ? "灵巧手归零指令未完成，请重试回 HOME。"
       : state.state?.home_check?.at_home === false
@@ -332,7 +377,7 @@ function renderControls() {
   text("prerequisite", reason);
   $("prerequisite").classList.toggle("ready-notice", !!inspectionReady || (action === "inspect" && state.inspection_connected));
   text("start-action", completed ? ({inspect: "重新检查设备", first: "重新示教", plan: "重新生成路线", auto: "重新自动标定", register: "重新登记固定板", restore: "重新恢复位置", apply: "重新应用并登记桌面"}[action] || copy[action]?.[2]) : copy[action]?.[2]);
-  $("start-action").hidden = active || action === "window";
+  $("start-action").hidden = active || action === "window" || (action === "home" && !!completed);
   $("start-action").disabled =
     sending ||
     state.readonly ||
@@ -360,12 +405,13 @@ function renderControls() {
   $("cancel").hidden = !(active && own);
   $("cancel").disabled = sending || job?.status === "stopping";
   $("inspect-start").disabled =
-    state.readonly || active || state.busy.length > 0;
+    sending || state.readonly || active || state.busy.length > 0;
   $("save-window").disabled =
     state.readonly || active || !roiImage.naturalWidth;
   $("return-home").disabled = sending || state.readonly || active || state.busy.length > 0 || state.recovery_required;
+  $("return-home").hidden = mode === "home";
   $("return-home").className = state.state?.home_required ? "primary" : "secondary";
-  $("next-step").disabled = active || (state.state?.home_required && ["auto", "register", "apply"].includes(action)) || (action === "inspect" && (!state.inspection_ready || state.busy.length > 0));
+  $("next-step").disabled = active || sending || !completed;
 
 }
 function render() {
@@ -495,12 +541,6 @@ function render() {
     "sample-count",
     progress?.accepted != null ? `${progress.accepted} 组` : "—",
   );
-  text(
-    "detection-reason",
-    freshDetection && !detection.detected
-      ? "标定板未识别，请检查是否清晰可见。"
-      : "采手眼数据时，末端板必须固定牢固，并遮挡桌面固定板。",
-  );
   $("progress-area").hidden = !state.active || job?.action === "inspect";
   const display = jobProgress(job);
   $("progress-area").querySelector("label").hidden = !display.counted;
@@ -510,6 +550,8 @@ function render() {
   text("progress-label", display.counted ? `${display.count} / ${display.total}` : "");
   text("progress-message", display.message);
   renderControls();
+  if (freshDetection && !detection.detected && step() !== "inspect")
+    text("detection-reason", (detection.retry ? "正在原位重新拍摄。" : "未识别标定板。") + boardHint(step()));
   renderResult();
   window.calibrationGallery?.update(state);
   renderLiveRange();
@@ -517,6 +559,8 @@ function render() {
 }
 function operatorFailure(error) {
   const value = String(error || "");
+  if (/未能完整识别固定板/.test(value)) return "请露出桌面固定板，检查遮挡和反光后重新拍摄。";
+  if (/board left the drawn image window/i.test(value)) return "整块手背标定板需位于绿色可见范围内，请检查相机和标定板。";
   if (/切换 CAN 位置控制|CAN handoff|不在 CAN 位置控制/i.test(value))
     return "未能确认 CAN 位置控制，请退出厂商 Web 或遥操并检查机械臂状态。";
   if (/no fresh .*Revo2 position feedback|missing Revo2 position timestamp/i.test(value))
@@ -612,7 +656,7 @@ function renderResult() {
     r.max_angle_deg == null ? "—" : r.max_angle_deg.toFixed(2) + "°",
   );
   text("result-samples", r.sample_count + " 组");
-  $("retry-table").hidden = !state.applied || state.table_ready;
+  $("retry-table").hidden = mode === "home" || !state.applied || state.table_ready;
   $("retry-table").disabled = state.active || state.readonly;
   $("solve-again").disabled =
     state.active || state.readonly || !state.actions.solve.ready;
@@ -739,6 +783,8 @@ async function prepareAction(action) {
   if (state.active) throw new Error("请先结束当前作业。");
   if (!["solve", "home"].includes(action) && !prepared())
     throw new Error("请先逐项确认现场准备事项。");
+  if (action === "inspect" && mode !== "first" && requestedMode(window.location.search) !== "first")
+    return perform(action, {});
   pendingAction = action;
   const source = state.actions[action]?.source;
   if (source?.approval_required && !state.engineer_unlocked) {
@@ -751,6 +797,9 @@ async function prepareAction(action) {
   ];
   text("confirm-title", c[0]);
   const motion = ["home", "auto", "restore"].includes(action);
+  $("workspace-confirm").hidden = !motion;
+  $("workspace-checked").checked = false;
+  $("workspace-checked").required = motion;
   text("confirm-description", motion
     ? `${c[1]} 请先退出厂商 Web 和遥操。若机械臂处于以太网位置控制，网页会先切回 CAN 并确认反馈。`
     : c[1]);
@@ -785,7 +834,7 @@ function openEngineer() {
     "pin-help",
     state.pin_configured
       ? "PIN 由 K3 本地管理员设置；不会显示在页面或日志中。"
-      : "尚未配置 PIN。请在 K3 本地运行 bash calibrate_web.sh --set-pin。",
+      : "尚未配置 PIN。请在 K3 本地运行 bash scripts/calibrate_web.sh --set-pin。",
   );
   $("pin-error").hidden = true;
   $("pin").value = "";
@@ -812,6 +861,7 @@ $("confirm-form").addEventListener("submit", async (event) => {
       throw new Error("请确认误差并填写至少 5 字的临时使用原因。");
     $("confirm-submit").disabled = true;
     await perform(action, {
+      workspace_confirmed: $("workspace-checked").checked,
       quality_confirmed: $("quality-checked").checked,
       approved_sha256: source?.sha256,
       reason: $("reason").value.trim(),
@@ -854,13 +904,14 @@ $("engineer-lock").addEventListener(
 );
 $("modes").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-mode]");
-  if (!button) return;
+  if (!button || sending || state?.active) return;
   mode = button.dataset.mode;
   document
     .querySelectorAll("[data-mode]")
     .forEach((b) => b.removeAttribute("aria-current"));
   button.setAttribute("aria-current", "page");
   selectStep(0);
+  if (state) renderResult();
 });
 $("start-action").addEventListener(
   "click",
@@ -898,7 +949,7 @@ $("refresh").addEventListener(
   }),
 );
 $("next-step").addEventListener("click", () =>
-  selectStep(Math.min(stepIndex + 1, workflows[mode].length - 1)),
+  selectStep(nextIndex()),
 );
 $("capture").addEventListener(
   "click",
@@ -907,21 +958,20 @@ $("capture").addEventListener(
     showError("");
   }),
 );
-$("finish").addEventListener(
-  "click",
-  guarded(async () => {
-    const advance = state.job?.action === "inspect" && state.inspection_connected;
-    if (advance) pendingInspectionAdvance = {job: state.job.id, mode};
-    try {
-      await post("/api/command", { command: "finish" });
-    } catch (error) {
-      pendingInspectionAdvance = null;
-      throw error;
-    }
-    renderControls();
-    showError("");
-  }),
-);
+async function finishStep() {
+  if (pendingInspectionAdvance) return;
+  if (state.job?.action === "inspect" && state.inspection_connected)
+    pendingInspectionAdvance = {job: state.job.id, mode};
+  try {
+    await post("/api/command", { command: "finish" });
+  } catch (error) {
+    pendingInspectionAdvance = null;
+    throw error;
+  }
+  renderControls();
+  showError("");
+}
+$("finish").addEventListener("click", guarded(finishStep));
 $("cancel").addEventListener(
   "click",
   guarded(async () => {
@@ -1038,6 +1088,10 @@ async function poll() {
     }
   }
   setTimeout(poll, 1000);
+}
+for (const button of document.querySelectorAll("[data-mode]")) {
+  if (button.dataset.mode === mode) button.setAttribute("aria-current", "page");
+  else button.removeAttribute("aria-current");
 }
 selectStep(0);
 poll();

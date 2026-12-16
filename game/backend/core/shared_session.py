@@ -19,7 +19,18 @@ from typing import Any as Any, Callable
 
 from core.errors import DiceArenaError, InvalidRequestError
 
-_WAITING_STATES = {"rules", "ready", "result", "analysis_failed", "arm_failed", "arm_check_failed"}
+_WAITING_STATES = {
+    "rules",
+    "ready",
+    "result",
+    "analysis_failed",
+    "arm_failed",
+    "arm_check_failed",
+    "arm_locked",
+    "rehome_failed",
+}
+
+_DISCONNECT_GRACE = 45.0
 
 
 class SharedSession:
@@ -141,7 +152,22 @@ class SharedSession:
         with self._condition:
             self._connections = max(0, self._connections - 1)
             if not self._connections and self._detach_deadline is None:
-                self._detach_deadline = self._clock() + 45
+                self._detach_deadline = self._clock() + _DISCONNECT_GRACE
+
+    def progress_poll(self, session_id, round_id):
+        """Keep the attached game alive during SSE loss without simulating user input."""
+        with self._condition:
+            now = self._clock()
+            if (
+                self._shared
+                and self._id == session_id
+                and self._round is not None
+                and self._round.id == round_id
+                and not self._connections
+                and self._detach_deadline is not None
+                and now < self._detach_deadline
+            ):
+                self._detach_deadline = now + _DISCONNECT_GRACE
 
     def _apply(self, cmd, future):
         try:
@@ -227,7 +253,7 @@ class SharedSession:
             self._round = self._create(game, self.notify)
             self._phase, self._last_error = "game", ""
             if not self._connections:
-                self._detach_deadline = self._clock() + 45
+                self._detach_deadline = self._clock() + _DISCONNECT_GRACE
             self._changed()
         elif action in {"intent", "exit"}:
             round_ = self._round

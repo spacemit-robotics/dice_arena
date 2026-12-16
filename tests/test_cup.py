@@ -21,6 +21,7 @@ sys.path.insert(0, str(SDK / "components/control/manipulation/bindings/python"))
 from cup_shake.policy import CupPolicy  # noqa: E402 - source-tree test paths
 from cup_shake import CupApplication  # noqa: E402 - source-tree test paths
 from cup_shake.planners import make_planner  # noqa: E402 - source-tree test paths
+from spacemit_manipulation import DeviceCommandError  # noqa: E402 - source-tree test paths
 
 
 class ApplicationLayoutTests(unittest.TestCase):
@@ -178,22 +179,32 @@ class RoundPreparationTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="dice-arm-check-")
         self.addCleanup(directory.cleanup)
         config = Path(directory.name) / "app.json"
-        config.write_text(json.dumps(dict(
-            schema_version=3,
-            executable="unused",
-            device_plan="app.json",
-            policy_library=os.environ["CUP_TASK_LIBRARY"],
-            planner=dict(type="green_cup"),
-            speed_scale=0.1,
-        )))
+        config.write_text(
+            json.dumps(
+                dict(
+                    schema_version=3,
+                    executable="unused",
+                    device_plan="app.json",
+                    policy_library=os.environ["CUP_TASK_LIBRARY"],
+                    planner=dict(type="green_cup"),
+                    speed_scale=0.1,
+                )
+            )
+        )
         self.app = CupApplication(config, require_round_preparation=True)
         self.addCleanup(self.app.close)
         self.app.policy = CupPolicy(os.environ["CUP_TASK_LIBRARY"])
         self.app.planner = Mock(controller_limits=GreenCupPlanner.controller_limits)
         self.device = self.app.client = Mock()
         limits = [dict(joint=joint) for joint in range(1, 8)]
-        self.ready = dict(enabled=True, moving=False, fault=False, latched=False,
-                          position_mode=True, controller_limits=limits)
+        self.ready = dict(
+            enabled=True,
+            moving=False,
+            fault=False,
+            latched=False,
+            position_mode=True,
+            controller_limits=limits,
+        )
         self.device.state.return_value = dict(self.ready, position_mode=False)
         self.device.diagnose.return_value = self.ready
 
@@ -207,6 +218,52 @@ class RoundPreparationTests(unittest.TestCase):
             ["state", "select_arm_position_control", "diagnose"],
         )
         self.assertEqual(self.app.policy.state, "needs_home")
+
+    def home_fixture(self):
+        self.assertEqual(self.app.command("prepare_round")["status"], "completed")
+        self.app.planner.home = [0.0] * 7
+        self.app.hand = dict(open=[1.0] * 6, duration_s=0.5)
+        motion = dict(kind="point", target=self.app.planner.home, speed_scale=0.05)
+        self.app.planner.gesture.return_value = motion
+        self.app.planner.motions.return_value = [motion]
+        self.device.state.return_value = dict(
+            self.ready,
+            joints_rad=[0.0] * 7,
+            effector_positions=[1.0] * 6,
+            effector_fault=False,
+            effector_command_active=False,
+            effector_moving=False,
+        )
+
+    def test_game_home_waits_for_motion_to_end_and_does_not_replay(self):
+        self.home_fixture()
+        ready = self.device.state.return_value
+        self.device.state.side_effect = [ready, dict(ready, moving=True), ready]
+        result = self.app.command("ensure_home")
+        self.assertEqual(result["status"], "completed", result)
+        self.assertTrue(result["at_home"])
+        self.device.move_arm.assert_called_once()
+
+    def test_game_home_rejects_final_pose_outside_tolerance(self):
+        self.home_fixture()
+        self.device.state.return_value["joints_rad"][0] = 0.2
+        result = self.app.command("reset_home", timeout_seconds=0.15)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(self.app.policy.state, "fault")
+        self.device.move_arm.assert_called_once()
+
+    def test_game_settle_rejects_unconfirmed_return_before_vision(self):
+        self.home_fixture()
+        for name in ("home", "approach", "grip", "lift", "shake"):
+            if name == "lift":
+                self.app.policy.confirm_grip()
+            self.app.policy.step(name, 0)
+            self.app.policy.step(name, 1)
+        self.device.state.return_value["moving"] = True
+        result = self.app.command("settle_dice", timeout_seconds=0.15)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(self.app.policy.state, "fault")
+        self.assertEqual(self.device.move_arm.call_count, 2)
 
     def test_missing_live_limit_blocks_grasp_and_home_even_after_a_success(self):
         self.assertEqual(self.app.command("prepare_round")["status"], "completed")
@@ -225,6 +282,176 @@ class RoundPreparationTests(unittest.TestCase):
         self.assertEqual(self.app.command("prepare_round")["status"], "failed")
         self.device.select_arm_position_control.assert_not_called()
         self.device.diagnose.assert_not_called()
+
+    def test_transient_feedback_only_repeats_reads(self):
+        self.device.state.side_effect = [
+            DeviceCommandError("incomplete or stale arm feedback"),
+            dict(self.ready, position_mode=False),
+        ]
+        self.device.diagnose.side_effect = [
+            DeviceCommandError("incomplete or stale arm feedback"),
+            self.ready,
+        ]
+        self.assertEqual(self.app.command("prepare_round")["status"], "completed")
+        self.assertEqual(
+            [entry[0] for entry in self.device.mock_calls],
+            ["state", "state", "select_arm_position_control", "diagnose", "diagnose"],
+        )
+
+    def test_persistent_stale_feedback_blocks_motion_without_locking_idle_task(self):
+        self.app.config["state_file"] = "task_state.json"
+        self.device.state.side_effect = DeviceCommandError("incomplete or stale arm feedback")
+        result = self.app.command("prepare_round")
+        self.assertEqual((result["status"], result["state"]), ("failed", "needs_home"))
+        self.assertIsNone(self.app.recorded_state())
+        self.assertEqual(self.app.command("grasp_cup")["status"], "failed")
+        self.assertEqual([entry[0] for entry in self.device.mock_calls], ["state"] * 3)
+        self.device.state.side_effect = None
+        self.device.state.return_value = self.ready
+        self.assertEqual(self.app.command("prepare_round")["status"], "completed")
+
+    def test_latched_device_requires_confirmed_recovery(self):
+        self.device.state.side_effect = DeviceCommandError(
+            "incomplete or stale arm feedback", latched=True
+        )
+        self.assertEqual(self.app.command("prepare_round")["state"], "fault")
+        self.assertEqual(self.app.command("prepare_round")["status"], "failed")
+        self.device.state.assert_called_once()
+
+    def test_can_switch_keeps_device_latch_but_allows_a_plain_timeout_to_retry(self):
+        self.app.config["state_file"] = "task_state.json"
+        self.device.select_arm_position_control.side_effect = [
+            DeviceCommandError("timeout", latched=False),
+            DeviceCommandError("controller stopped responding", latched=True),
+        ]
+        result = self.app.command("prepare_round")
+        self.assertEqual((result["status"], result["state"]), ("failed", "needs_home"))
+        self.assertIn("CAN", result["reason"])
+        self.assertIsNone(self.app.recorded_state())
+        result = self.app.command("prepare_round")
+        self.assertEqual((result["status"], result["state"]), ("failed", "fault"))
+        self.assertEqual(self.app.recorded_state()["state"], "fault")
+        self.assertEqual(self.app.command("prepare_round")["state"], "fault")
+        self.assertEqual(self.device.select_arm_position_control.call_count, 2)
+        self.device.diagnose.assert_not_called()
+
+    def test_no_retry_on_other_failure_or_cancellation(self):
+        self.device.state.side_effect = DeviceCommandError("device disconnected")
+        self.assertEqual(self.app.command("prepare_round")["status"], "failed")
+        self.device.state.assert_called_once()
+        self.device.reset_mock()
+        self.device.state.side_effect = DeviceCommandError("incomplete or stale arm feedback")
+        result = self.app.command("prepare_round", is_cancelled=lambda: self.device.state.called)
+        self.assertEqual(result["status"], "failed")
+        self.device.state.assert_called_once()
+        self.device.select_arm_position_control.assert_not_called()
+
+    def test_locked_task_preserves_original_record_on_retry_and_exit(self):
+        self.app.config["state_file"] = "task_state.json"
+        self.app.policy.step("failure", 2)
+        for state, reason in (
+            ("held", "interrupted"),
+            ("fault", "task state fault needs the operator; " * 5 + "CAN"),
+        ):
+            record = dict(state=state, phase="shake", reason=reason, time_unix_s=123)
+            self.app.state_file.write_text(json.dumps(record))
+            for command in ("prepare_round", "prepare_round", "reset_home", "ensure_home"):
+                result = self.app.command(command)
+                self.assertEqual((result["status"], result["state"]), ("failed", "fault"))
+                self.assertNotIn("cup_shake.sh reset", result["reason"])
+                self.assertNotIn("needs the operator", result["reason"])
+                self.assertEqual(self.app.recorded_state(), record)
+        self.assertEqual(self.device.mock_calls, [])
+
+    def interrupted_task(self):
+        self.app.config["state_file"] = "task_state.json"
+        self.app.policy.step("failure", 2)
+        self.app._hand_open = True
+        self.app._round_prepared = True
+        self.app.hand = {"open": [1.0] * 6}
+        self.app._record("original failure")
+        self.ready.update(
+            effector_feedback="none",
+            effector_fault=False,
+            effector_command_active=False,
+            effector_moving=False,
+        )
+        client = Mock()
+        client.state.return_value = client.diagnose.return_value = self.ready
+        return client
+
+    def test_confirmed_recovery_replaces_task_after_live_checks_without_moving(self):
+        client = self.interrupted_task()
+        with patch("cup_shake.runtime.DeviceClient", return_value=client):
+            result = self.app.command("recover_round")
+        self.assertEqual(result["status"], "completed", result)
+        self.device.close.assert_called_once()
+        self.assertEqual([entry[0] for entry in client.mock_calls], ["state", "diagnose"])
+        self.assertEqual(self.app.policy.state, "needs_home")
+        self.assertIsNone(self.app.recorded_state())
+        self.assertIsNone(self.app._hand_open)
+        self.assertFalse(self.app._round_prepared)
+        self.assertFalse(self.app._moved)
+        for command in ("ensure_home", "grasp_cup", "reset_home"):
+            self.assertEqual(self.app.command(command)["status"], "failed")
+        self.assertEqual([entry[0] for entry in client.mock_calls], ["state", "diagnose"])
+        self.assertEqual(self.app.command("recover_round")["status"], "failed")
+        self.assertEqual(self.app.command("prepare_round")["status"], "completed")
+        self.assertTrue(self.app._round_prepared)
+
+    def test_failed_recovery_preserves_original_record_and_allows_another_attempt(self):
+        client = self.interrupted_task()
+        original = self.app.recorded_state()
+        with patch("cup_shake.runtime.DeviceClient", side_effect=RuntimeError("unavailable")):
+            self.assertEqual(self.app.command("recover_round")["status"], "failed")
+        for change in (
+            dict(moving=True),
+            dict(fault=True),
+            dict(latched=True),
+            dict(enabled=False),
+            dict(effector_holding=True),
+            dict(effector_moving=True),
+            dict(effector_fault=True),
+            dict(effector_feedback="position", effector_positions=[0.5] * 6),
+            dict(controller_limits=[]),
+        ):
+            with self.subTest(change=change):
+                new_client = Mock()
+                new_client.state.return_value = self.ready
+                new_client.diagnose.return_value = dict(self.ready, **change)
+                with patch("cup_shake.runtime.DeviceClient", return_value=new_client):
+                    self.assertEqual(self.app.command("recover_round")["status"], "failed")
+                self.assertFalse(self.app._round_prepared)
+                self.assertEqual(self.app.command("grasp_cup")["status"], "failed")
+                self.assertEqual(self.app.command("ensure_home")["status"], "failed")
+                self.assertEqual(self.app.recorded_state(), original)
+                self.assertEqual(self.app.policy.state, "fault")
+        with patch("cup_shake.runtime.DeviceClient", return_value=client):
+            self.assertEqual(self.app.command("recover_round")["status"], "completed")
+
+    def test_cancelled_recovery_does_not_reset(self):
+        client = self.interrupted_task()
+        original = self.app.recorded_state()
+        with patch("cup_shake.runtime.DeviceClient", return_value=client):
+            result = self.app.command("recover_round", is_cancelled=lambda: client.diagnose.called)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(self.app.recorded_state(), original)
+        self.assertFalse(self.app._round_prepared)
+
+    def test_recovery_does_not_erase_a_newer_interruption(self):
+        client = self.interrupted_task()
+        newer = dict(state="held", phase="lift", reason="new interruption", time_unix_s=456)
+
+        def diagnose(**kwargs):
+            self.app.state_file.write_text(json.dumps(newer))
+            return self.ready
+
+        client.diagnose.side_effect = diagnose
+        with patch("cup_shake.runtime.DeviceClient", return_value=client):
+            self.assertEqual(self.app.command("recover_round")["status"], "failed")
+        self.assertEqual(self.app.recorded_state(), newer)
+        self.assertEqual(self.app.policy.state, "fault")
+        self.assertFalse(self.app._round_prepared)
 
 
 class PolicyTests(unittest.TestCase):
@@ -377,7 +604,7 @@ class PolicyTests(unittest.TestCase):
             try:
                 result = app.command("reset_home")
                 self.assertEqual(result["status"], "failed")
-                self.assertIn("bash cup_shake.sh reset", result["reason"])
+                self.assertIn("bash scripts/cup_shake.sh reset", result["reason"])
             finally:
                 app.close()
             self.assertEqual(CupApplication(filename).reset()["state"], "fault")

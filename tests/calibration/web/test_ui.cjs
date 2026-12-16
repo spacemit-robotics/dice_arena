@@ -38,6 +38,12 @@ expect({...base(), jobs: [{action:'table',status:'completed',started:12}, {actio
 expect({...base(), result: {quality_passed:false}, jobs: [{action:'auto',status:'completed',started:10}]}, 'auto', true);
 expect({...base(), state: {home_required: true}, jobs: [{action:'auto',status:'completed',started:10}]}, 'auto', false);
 expect({...base(), state: {home_required: true, registration:'file'}, jobs: [{action:'register',status:'completed',started:10}]}, 'register', false);
+for (const action of ['auto','first','restore']) {
+  expect({...base(), jobs: [{action:'inspect', status:'completed', started:20},
+    {action, status:'completed', started:10}]}, action, false);
+}
+expect({...base(), actions:{auto:{ready:true}}}, 'plan', true);
+expect({...base(), jobs:[{action:'plan',status:'completed',started:10}], actions:{auto:{ready:false}}}, 'plan', false);
 console.log(`${checks} completion-state checks passed`);
 const geometrySource = source.slice(source.indexOf('function liveRangeGeometry('), source.indexOf('function renderLiveRange('));
 const visibility = {available:true,live_compatible:true,width:960,height:720,window_xyxy:[15,10,849,703]};
@@ -98,5 +104,38 @@ assert.equal(failure('no fresh HOME Revo2 position feedback within 2s'), '未收
 assert.match(failure('未确认灵巧手六路归零；请检查手指反馈后重试回 HOME'), /灵巧手复位未完成/);
 assert.match(failure('Too few ChArUco corners'), /标定板识别失败/);
 assert.match(failure('RealSense disconnected'), /相机连接异常/);
+assert.match(failure('11 帧未能完整识别固定板'), /露出桌面固定板/);
+assert.match(failure('Hand board left the drawn image window'), /可见范围/);
 assert.match(failure('Traceback: /tmp/private/session'), /操作记录与诊断/);
 console.log('Concise operator message checks passed');
+
+const routing = source.slice(source.indexOf('function requestedMode('), source.indexOf('function text('));
+function route(expression) {
+  return runInNewContext(routing + '\n' + expression, {URLSearchParams});
+}
+for (const mode of ['home', 'first', 'auto', 'restore']) {
+  assert.equal(route(`requestedMode('?mode=${mode}')`), mode);
+}
+assert.equal(route("requestedMode('?mode=constructor')"), 'first');
+assert.equal(route("requestedMode('')"), 'first');
+assert.equal(route("nextAfterInspect('auto', {actions: {auto: {ready:true}}})"), 'auto');
+assert.equal(route("nextAfterInspect('auto', {actions: {auto: {ready:false}}})"), 'plan');
+assert.equal(route("nextAfterInspect('home', {handoff_ready:true})"), 'home');
+const live = {active:true, owns_job:true, inspection_connected:true, job:{action:'inspect'}};
+function quick(mode, snapshot) {
+  return route(`quickCheck('${mode}', ${JSON.stringify(snapshot)})`);
+}
+assert.ok(quick('home', live));
+assert.ok(quick('restore', live));
+assert.ok(!quick('first', live));
+assert.ok(!quick('auto', {...live, owns_job:false}));
+assert.ok(!quick('auto', {...live, inspection_connected:false}));
+assert.ok(!quick('auto', {...live, job:{action:'first'}}));
+for (const action of ['register', 'restore']) {
+  assert.match(route(`boardHint('${action}')`), /露出桌面固定板/);
+  assert.doesNotMatch(route(`boardHint('${action}')`), /遮挡桌面固定板/);
+}
+assert.match(route("boardHint('auto')"), /遮挡桌面固定板/);
+assert.ok(completed({...base(),handoff_ready:true},'home'));
+assert.ok(!completed({...base(),handoff_ready:false},'home'));
+console.log('Exhibition routing and board guidance checks passed');

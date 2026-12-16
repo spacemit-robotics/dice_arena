@@ -1,4 +1,6 @@
 # Python formatting and naming checks for docs/coding_standards.md.
+# Match scripts/lint/.ruff.toml so formatting doesn't introduce unsupported with syntax.
+target-version = "py38"
 line-length = 100
 # Third-party MOSS-TTS-Nano runtime, kept as distributed.
 extend-exclude = ["game/tts/moss-tts-nano"]

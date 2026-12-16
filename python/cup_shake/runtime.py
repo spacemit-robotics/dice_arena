@@ -11,7 +11,7 @@ from pathlib import Path
 import threading
 import time
 import uuid
-from spacemit_manipulation import DeviceClient
+from spacemit_manipulation import DeviceClient, DeviceCommandError
 from .planners import make_planner, file_hash
 from .policy import CupPolicy
 
@@ -63,7 +63,7 @@ class CupApplication:
         if self.config["schema_version"] != 3:  # Version 3: hand poses come from the planner.
             raise ValueError(
                 "cup application configuration needs schema_version 3; "
-                "move it aside and generate a new one with `bash cup_shake.sh configure`"
+                "move it aside and generate a new one with `bash scripts/cup_shake.sh configure`"
             )
         fixture = self.config["planner"].get("type") == "fixture"
         hand_fields = {name for name in HAND_FIELDS if name in self.config}
@@ -93,6 +93,7 @@ class CupApplication:
         if self.config.get("grip_confirmation", "none") not in ("none", "operator"):
             raise ValueError("grip_confirmation must be none or operator")
         self.allow_motion = allow_motion
+        self._game_session = require_round_preparation
         self.require_round_preparation = require_round_preparation and not fixture
         self._round_prepared = False
         self._hand_open = (
@@ -157,12 +158,7 @@ class CupApplication:
             self.policy.step("failure", 2)
         starter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cup-device")
         # The device process starts while the planner imports its algorithms (about 2 s on K3).
-        device = starter.submit(
-            DeviceClient,
-            self.path("executable"),
-            self.path("device_plan"),
-            allow_motion=self.allow_motion,
-        )
+        device = starter.submit(self._open_device)
         starter.shutdown(wait=False)
         try:
             planner = self.config["planner"]
@@ -183,6 +179,11 @@ class CupApplication:
             self.close()
             raise
 
+    def _open_device(self):
+        return DeviceClient(
+            self.path("executable"), self.path("device_plan"), allow_motion=self.allow_motion
+        )
+
     def _check(self, deadline, cancelled):
         if cancelled() or time.monotonic() >= deadline:
             raise RuntimeError("application cancelled/deadline expired; no automatic recovery")
@@ -194,18 +195,52 @@ class CupApplication:
     @staticmethod
     def _check_stationary_arm(state):
         if state["latched"]:
-            raise RuntimeError("机械臂控制已锁定，请工作人员检查后重启游戏服务")
+            raise DeviceCommandError("机械臂控制异常，请现场检查设备", latched=True)
         if not state["enabled"] or state["moving"] is not False or state["fault"]:
             raise RuntimeError("请确认机械臂已使能、静止且无故障")
 
-    def _prepare_round(self, deadline, cancelled):
-        if self.policy.state not in IDLE_STATES:
+    def _read_round_feedback(self, read, timeout, deadline, cancelled):
+        # Only preflight reads can be repeated. Keep the original time budget and
+        # require a fresh sample on every attempt, including after the CAN handoff.
+        end = min(deadline, time.monotonic() + timeout)
+        retries = 2
+        while True:
+            self._check(end, cancelled)
+            try:
+                return read(timeout=end - time.monotonic(), is_cancelled=cancelled)
+            except DeviceCommandError as error:
+                if error.latched or str(error) != "incomplete or stale arm feedback":
+                    raise
+                if not retries or end - time.monotonic() <= 0.05 or cancelled():
+                    raise
+                retries -= 1
+                time.sleep(0.05)
+
+    def _check_empty_hand(self, state):
+        # The operator confirms an empty hand on the web page. Reject conflicting telemetry.
+        if (
+            state.get("effector_fault", True)
+            or state.get("effector_moving") is not False
+            or state.get("effector_command_active") is not False
+            or state.get("effector_holding")
+            or state.get("effector_enabled") is False
+        ):
+            raise RuntimeError("请检查灵巧手，确认已停止、未持杯且无故障")
+        if not self._open_loop_hand(state):
+            positions = state.get("effector_positions", [])
+            if len(positions) != len(self.hand["open"]) or not all(
+                abs(a - b) <= 0.02 for a, b in zip(positions, self.hand["open"])
+            ):
+                raise RuntimeError("灵巧手未完全张开，请现场检查")
+
+    def _prepare_round(self, deadline, cancelled, *, recovering=False):
+        if not recovering and self.policy.state not in IDLE_STATES:
             raise RuntimeError("请工作人员检查机械臂和骰盅，确认抓杯任务已结束")
         if self.require_round_preparation:
-            state = self.client.state(
-                timeout=min(4, deadline - time.monotonic()), is_cancelled=cancelled
-            )
+            state = self._read_round_feedback(self.client.state, 4, deadline, cancelled)
             self._check_stationary_arm(state)
+            if recovering:
+                self._check_empty_hand(state)
             if not state["position_mode"]:
                 self._check(deadline, cancelled)
                 try:
@@ -213,16 +248,18 @@ class CupApplication:
                         timeout=min(4, deadline - time.monotonic()), is_cancelled=cancelled
                     )
                 except RuntimeError as error:
+                    if isinstance(error, DeviceCommandError) and error.latched:
+                        # Keep the device latch so the first failure requests inspection.
+                        raise
                     raise RuntimeError(
                         "未能切回 CAN 位置控制，请退出机械臂的厂商网页遥控后重试"
                     ) from error
             # Initial diagnostics may have run in WEB mode. Query the controller again
             # after the handoff so the planner uses this round's seven joint limits.
-            self._check(deadline, cancelled)
-            state = self.client.diagnose(
-                timeout=min(6, deadline - time.monotonic()), is_cancelled=cancelled
-            )
+            state = self._read_round_feedback(self.client.diagnose, 6, deadline, cancelled)
             self._check_stationary_arm(state)
+            if recovering:
+                self._check_empty_hand(state)
             if not state["position_mode"]:
                 raise RuntimeError("机械臂未保持 CAN 位置控制，请退出厂商网页遥控后重试")
             try:
@@ -230,7 +267,36 @@ class CupApplication:
             except RuntimeError as error:
                 raise RuntimeError("未能读取完整的七轴关节限位，请检查机械臂后重试") from error
         self._check(deadline, cancelled)
-        self._round_prepared = True
+
+    def _recover_round(self, deadline, cancelled):
+        """Explicit operator retry only. Never replay the interrupted phase."""
+        if not self._game_session or not self.allow_motion or self.policy.state != "fault":
+            raise RuntimeError("当前没有待恢复的游戏任务")
+        self._check(deadline, cancelled)
+        original = self.recorded_state()
+        # The old device session may also be latched. Keep the planner, camera and game alive.
+        self.client.close()
+        self._check(deadline, cancelled)
+        self.client = self._open_device()
+        self._hand_open = None
+        if (
+            self.config["planner"]["type"] == "fixture"
+            and self.client.metadata["driver"] != "mock_device"
+        ):
+            raise RuntimeError("fixture planner is forbidden for physical drivers")
+        self._prepare_round(deadline, cancelled, recovering=True)
+        fresh = CupPolicy(self.path("policy_library"))
+        try:
+            if self.recorded_state() != original:
+                raise RuntimeError("抓杯任务记录已变化，请重新检查")
+            self._check(deadline, cancelled)
+            if original is not None:
+                self.state_file.unlink()
+        except BaseException:
+            fresh.close()
+            raise
+        self.policy.close()
+        self.policy = fresh
 
     def _phase(self, name, operation, deadline, cancelled, on_event):
         self._check(deadline, cancelled)
@@ -239,7 +305,7 @@ class CupApplication:
         try:
             on_event(dict(event="robot", phase=name, progress=0))
             started = time.monotonic()
-            operation()
+            result = operation()
             self._check(deadline, cancelled)
             self.policy.step(name, 1)
             self._record()
@@ -247,6 +313,7 @@ class CupApplication:
             if getattr(self, "_plan_s", None) is not None:
                 timing["plan_s"], self._plan_s = self._plan_s, None
             on_event(dict(event="robot", phase=name, progress=1, **timing))
+            return result
         except BaseException:
             # Nothing sent to the device yet: the task stays as it was. Otherwise it latches.
             if self._moved:
@@ -332,13 +399,24 @@ class CupApplication:
         self._hand_open = list(positions) == list(self.hand["open"])
 
     def at_home(self):
-        state = self.client.state()
+        return self._at_home(self.client.state())
+
+    def _at_home(self, state):
         tolerance = self.config.get("home_tolerance_rad", math.radians(0.5))
         if not math.isfinite(tolerance) or not 0 < tolerance <= 0.01:
             raise ValueError("invalid home tolerance")
+        if self._game_session and (
+            not state["enabled"]
+            or state.get("effector_enabled") is False
+            or state.get("effector_moving") is not False
+            or state.get("effector_command_active") is not False
+            or state.get("effector_holding")
+        ):
+            return False
         arm_home = (
             not state["fault"]
-            and not state["moving"]
+            and state["moving"] is False
+            and not state.get("latched")
             and len(state["joints_rad"]) == len(self.planner.home)
             and all(abs(a - b) <= tolerance for a, b in zip(state["joints_rad"], self.planner.home))
         )
@@ -354,6 +432,22 @@ class CupApplication:
             )
             and not state.get("effector_fault", True)
         )
+
+    def _confirm_game_home(self, deadline, cancelled):
+        # FAST trajectories can finish sending targets while the arm is still settling.
+        # Poll feedback only. Never reissue a motion to satisfy the arrival check.
+        end = min(deadline, time.monotonic() + 2.0)
+        while True:
+            state = self._read_round_feedback(self.client.state, 2, end, cancelled)
+            if state["latched"] or state["fault"] or not state["enabled"]:
+                self._check_stationary_arm(state)
+            if state.get("effector_fault") or state.get("effector_holding"):
+                raise RuntimeError("灵巧手状态异常，请现场检查是否已松杯")
+            if self._at_home(state):
+                return True
+            if end - time.monotonic() <= 0.025:
+                raise RuntimeError("未确认机械臂归位停稳、手部张开，请工作人员检查")
+            time.sleep(0.02)
 
     def _verify_grip(self, deadline, cancelled, on_event):
         """Evidence that allows the lift: the delivered grip command (grip_confirmation "none"), or
@@ -407,37 +501,45 @@ class CupApplication:
         if not self._lock.acquire(timeout=timeout_seconds):
             return dict(status="failed", reason="application queue deadline expired")
         self._moved = False
-        if command == "prepare_round":
+        if command in ("prepare_round", "recover_round"):
             self._round_prepared = False
         try:
             self.connect()
-            if self.policy.state == "fault" and self.recorded_state() is not None:
-                record = self.recorded_state()
-                detail = f"; {record['reason']}" if record.get("reason") else ""
-                raise RuntimeError(
-                    f"task state {record['state']} needs the operator{detail}. Inspect the arm, "
-                    "hand and cup, then run `bash cup_shake.sh reset` and start the program again"
+            if command == "recover_round":
+                self._recover_round(deadline, is_cancelled)
+                # Recovery ends at the ready screen. Only a new start can authorize motion.
+                return dict(status="completed")
+            if self.policy.state == "fault":
+                # A rejected command must not overwrite the original fault or interrupted phase.
+                return dict(
+                    status="failed",
+                    state="fault",
+                    reason=(
+                        "请现场确认机械臂已停稳、灵巧手已张开且未持杯，再在网页上重试。"
+                        if self._game_session
+                        else "检查机械臂、灵巧手和骰盅后执行 `bash scripts/cup_shake.sh reset`。"
+                    ),
                 )
             self._check(deadline, is_cancelled)
-            if command == "query_pose" or (
-                command == "ensure_home" and self._hand_open and self.at_home()
-            ):
+            if command == "query_pose" or (command == "ensure_home" and self._hand_open):
                 home = self.at_home()
-                return dict(
-                    status="completed" if home and self.policy.state != "fault" else "failed",
-                    at_home=home,
-                    task_state=self.policy.state,
-                )
+                if command == "query_pose" or home:
+                    return dict(
+                        status="completed" if home else "failed",
+                        at_home=home,
+                        task_state=self.policy.state,
+                    )
             if not self.allow_motion:
                 raise RuntimeError("application motion permission absent")
             if command == "prepare_round":
                 self._prepare_round(deadline, is_cancelled)
+                self._round_prepared = True
                 return dict(status="completed")
             if self.require_round_preparation and not self._round_prepared:
                 raise RuntimeError("开局前需通过机械臂 CAN 和七轴关节限位检查")
 
             def phase(name, operation):
-                self._phase(name, operation, deadline, is_cancelled, on_event)
+                return self._phase(name, operation, deadline, is_cancelled, on_event)
 
             def home():
                 # The arm to HOME with the hand opening. The task policy allows it only from the
@@ -459,12 +561,14 @@ class CupApplication:
                         is_cancelled,
                     )
                     self._hand(self.hand["open"], deadline, is_cancelled)
+                if self._game_session:
+                    return self._confirm_game_home(deadline, is_cancelled)
 
             if command in ("ensure_home", "reset_home"):
-                phase("home", home)
+                confirmed = phase("home", home)
                 return dict(
                     status="completed",
-                    at_home=self.at_home(),
+                    at_home=confirmed if self._game_session else self.at_home(),
                     task_state=self.policy.state,
                     physical_grip_verified=False,
                 )
@@ -513,7 +617,13 @@ class CupApplication:
                     "open",
                     lambda: self._hand(self.hand["open"], deadline, is_cancelled),
                 )
-                phase("return_home", lambda: move("return_home"))
+
+                def return_home():
+                    move("return_home")
+                    if self._game_session:
+                        self._confirm_game_home(deadline, is_cancelled)
+
+                phase("return_home", return_home)
             elif command.startswith("gesture:") and hasattr(self.planner, "gesture"):
                 # Result feedback: the arm to the gesture pose with the hand together; it holds
                 # there until a home command.
@@ -538,11 +648,14 @@ class CupApplication:
                 raise ValueError("unknown application command")
             return dict(status="completed", physical_grip_verified=False)
         except Exception as error:
-            # A failure after a motion was sent latches the task; before any motion (no cup seen,
-            # a refused command, a cancelled start) the task stays as it was and may be retried.
-            if self.policy is not None and command != "query_pose" and self._moved:
-                self.policy.step("failure", 2)
-            if self.policy is not None:
+            # Failed recovery and read-only queries must leave the original record intact.
+            if self.policy is not None and command not in ("recover_round", "query_pose"):
+                needs_inspection = (
+                    isinstance(error, DeviceCommandError) and error.latched
+                ) or self.policy.state not in IDLE_STATES
+                if self._moved or (self._game_session and needs_inspection):
+                    self.policy.step("failure", 2)
+                    self._round_prepared = False
                 self._record(str(error))
             return dict(
                 status="failed",

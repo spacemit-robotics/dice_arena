@@ -20,6 +20,22 @@ from unittest.mock import patch
 from check_tts_startup import check as check_tts_startup
 
 
+def check_launchers(app):
+    """Run the installed entry points from outside the application, without opening devices."""
+    with tempfile.TemporaryDirectory(prefix="dice launcher ") as cwd:
+        for script in (
+            "calibrate.sh",
+            "calibrate_web.sh",
+            "calibration_web_service.sh",
+            "cup_shake.sh",
+            "dice_arena_service.sh",
+        ):
+            output = subprocess.check_output(
+                [app / "scripts" / script, "--help"], cwd=cwd, text=True, timeout=15
+            )
+            assert "usage:" in output.lower(), (script, output)
+
+
 def check_camera_pattern(game):
     """The dice camera is found by model, not by one unit's serial number."""
     from components.vision_yolov8_objdetect.process import resolve_camera_pattern
@@ -85,6 +101,7 @@ def check_vision_lifecycle():
 
 def check(game):
     game = Path(game).resolve()
+    check_launchers(game.parent)
     sys.path.insert(0, str(game / "backend"))
     spec = importlib.util.spec_from_file_location(
         "dice_componentctl", game / "backend/componentctl.py"
@@ -113,8 +130,9 @@ def check(game):
         (PermissionError(errno.EACCES, "permission denied"), 126),
         (FileNotFoundError(errno.ENOENT, "file not found"), 127),
     ):
-        with patch.object(control.subprocess, "run", side_effect=error), \
-            contextlib.redirect_stderr(io.StringIO()) as diagnostic:
+        with patch.object(control.subprocess, "run", side_effect=error), contextlib.redirect_stderr(
+            io.StringIO()
+        ) as diagnostic:
             assert control._run_lifecycle(["unavailable"], "tts_moss_nano", "start") == expected
         assert "cannot start" in diagnostic.getvalue() and "Traceback" not in diagnostic.getvalue()
     spec = importlib.util.spec_from_file_location(
@@ -122,9 +140,9 @@ def check(game):
     )
     daemon = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(daemon)  # Imports the bridge only, never its model or server.
-    with tempfile.TemporaryDirectory(prefix="dice-tts-layout-") as temporary, \
-        patch.dict(os.environ), \
-        patch.object(sys, "path", list(sys.path)):
+    with tempfile.TemporaryDirectory(prefix="dice-tts-layout-") as temporary, patch.dict(
+        os.environ
+    ), patch.object(sys, "path", list(sys.path)):
         root = Path(temporary)
         (root / "src").mkdir()
         runtime = SimpleNamespace(

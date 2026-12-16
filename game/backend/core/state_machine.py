@@ -28,8 +28,8 @@ Execution model
   ``adjudication.diagnosis``) and becomes the template context for later
   speech placeholders.
 * ``robot`` actions dispatch an injectable robot callable on their own daemon
-  thread and return immediately — physical motion never blocks the worker,
-  so a countdown keeps ticking while the arm grasps.  The command's outcome
+  thread and return immediately. Games can gate a countdown on a completed
+  grasp by declaring its completion as the transition. The command's outcome
   routes through whichever state is current when it completes, under a
   command-scoped name (``robot.<command>.completed`` / ``robot.<command>.
   failed``): with two commands per round the grasp and the shake cannot be
@@ -703,6 +703,13 @@ class GameRound:
                 outcome = self._robot_fn(resolved, self._robot_on_event, is_cancelled, self._log)
             except Exception as exc:  # provider bugs end in arm_failed, not a dead round
                 outcome = {"status": "failed", "reason": str(exc)}
+            if (
+                command == "ensure_home"
+                and isinstance(outcome, dict)
+                and outcome.get("status") == "completed"
+                and outcome.get("at_home") is not True
+            ):
+                outcome = dict(outcome, status="failed", reason="未确认机械臂归位，请重新检查")
             if isinstance(outcome, dict) and outcome.get("status") == "completed":
                 route = f"robot.{command}.completed"
             else:
@@ -714,7 +721,12 @@ class GameRound:
                 if "elapsed" in outcome:
                     detail["elapsed"] = outcome["elapsed"]
             self.emit_observation(detail)
-            self._route_robot_event(route)
+            locked = (
+                isinstance(outcome, dict)
+                and outcome.get("status") == "failed"
+                and outcome.get("state") == "fault"
+            )
+            self._route_robot_event(route, locked=locked)
 
         threading.Thread(target=run, name=f"round-{self.id[:8]}-robot", daemon=True).start()
 
@@ -723,14 +735,14 @@ class GameRound:
         if isinstance(event, dict) and event.get("event") in _RELAYED_PROVIDER_EVENTS:
             self._emit(event)
 
-    def _route_robot_event(self, route: str) -> None:
+    def _route_robot_event(self, route: str, *, locked: bool = False) -> None:
         """Apply a robot outcome from whichever state the round is in now.
 
-        A command typically outlives its starting state (the grasp starts in
-        shake_countdown and may finish after shaking began), so the route is
+        A command may outlive its starting state (e.g. a result gesture
+        while the player requests a new round), so the route is
         read from the *current* state; the generation retry resolves the race
         with a concurrent transition.  A state without a matching route is a
-        normal outcome — e.g. a grasp that finishes during the countdown —
+        normal outcome — e.g. a gesture that finishes during the result view —
         and only records a ``robot_unrouted`` observation.
         """
         for _ in range(3):
@@ -739,7 +751,11 @@ class GameRound:
                     return
                 generation = self._generation
                 state = self._state_config_locked()
-                transition = (state.get("on_event") or {}).get(route)
+                handlers = state.get("on_event") or {}
+                # A latched task requires an operator. Games can opt out of retry and homing.
+                transition = handlers.get("robot.locked") if locked else None
+                if transition is None:
+                    transition = handlers.get(route)
             if not isinstance(transition, dict):
                 self.emit_observation(
                     {"event": "robot_unrouted", "route": route, "state": self.state}

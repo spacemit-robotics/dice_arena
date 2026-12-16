@@ -13,7 +13,10 @@ the LLM key and never decides the winner itself.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
+from contextlib import contextmanager
 import faulthandler
+import hmac
 import json
 import mimetypes
 import os
@@ -22,6 +25,7 @@ import signal
 import sys
 import threading
 import time
+import weakref
 from http import HTTPStatus
 from ipaddress import ip_address
 from urllib.parse import parse_qs, urlsplit
@@ -555,6 +559,55 @@ active_job_id: str | None = None
 rounds: dict[str, GameRound] = {}
 rounds_lock = threading.Lock()
 
+# The exhibition supervisor switches services only after this process has
+# stopped admitting work. A round may already be terminal while a command,
+# camera job or the post-round home watcher is still using the hardware.
+_handoff_lock = threading.Lock()
+_draining = False
+_in_flight: Counter[str] = Counter()
+_home_threads: weakref.WeakSet[threading.Thread] = weakref.WeakSet()
+
+
+def _handoff_error():
+    return DiceArenaError("正在切换演示模式，请稍候", "GAME_DRAINING", 409)
+
+
+@contextmanager
+def _track_work(reason):
+    """Reserve admission before starting work, without holding locks during device I/O."""
+    if not os.environ.get("DICE_EXHIBITION_TOKEN"):
+        yield
+        return
+    with _handoff_lock:
+        if _draining:
+            raise _handoff_error()
+        _in_flight[reason] += 1
+    try:
+        yield
+    finally:
+        with _handoff_lock:
+            _in_flight[reason] -= 1
+
+
+def _begin_handoff():
+    global _draining
+    with _handoff_lock:
+        if _draining:
+            return None
+        if _in_flight["round_active"] or _board_active_round() is not None:
+            return "round_active"
+        if _in_flight["arm_busy"] or any(t.is_alive() for t in _home_threads):
+            return "arm_busy"
+        with jobs_lock:
+            # A cancelled job is terminal before its worker has stopped.
+            if _in_flight["job_active"] or any(
+                j.status in {"queued", "running"} or j.thread.is_alive() for j in jobs.values()
+            ):
+                return "job_active"
+        _draining = True
+        return None
+
+
 # A running round requires a live browser: its SSE stream doubles as the
 # presence signal.  When the last stream consumer disconnects (tab closed,
 # network lost, device asleep), the round gets a grace window — the browser's
@@ -800,6 +853,8 @@ def _board_cursor_game(games: list[str]) -> str:
 
 def _board_dispatch(action: str) -> None:
     """把一个板端按键动作派发到当前相位（局内意图 / 选关 / 待机唤醒）。"""
+    if _draining:
+        return
     try:
         if _SESSION is not None and _SESSION.enabled:
             snapshot = _SESSION.snapshot()
@@ -1015,6 +1070,7 @@ _ROUND_TIMEOUT_FALLBACK_SECONDS = JOB_TIMEOUT_SECONDS
 def _round_adjudicate_fn(game_id: str):
     """Bridge a round's adjudicate action onto the shared provider pipeline."""
 
+    @_track_work("job_active")
     def adjudicate(manifest, on_event, is_cancelled, on_log):
         return run_game(
             get_games(),
@@ -1032,6 +1088,77 @@ def _round_adjudicate_fn(game_id: str):
     return adjudicate
 
 
+class _BoothArmQueue:
+    """Serialize booth robot workers, including the previous round's final HOME.
+
+    Entering the rules page never waits on hardware. Only the robot worker waits
+    for a previous gesture and its HOME to finish, without holding any UI locks.
+    """
+
+    def __init__(self):
+        self._condition = threading.Condition()
+        self._busy = False
+        self._home_due = None
+
+    def run(self, owner, dispatch, action, on_event, is_cancelled, on_log):
+        timeout = action.get("timeout_seconds", 120)
+        deadline = time.monotonic() + timeout
+        with self._condition:
+            if not self._condition.wait_for(
+                lambda: not self._busy and self._home_due in (None, owner), timeout=timeout
+            ):
+                return {"status": "failed", "reason": "上一动作尚未结束，请稍后重试"}
+            if is_cancelled and is_cancelled():
+                return {"status": "failed", "reason": "round closed"}
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return {"status": "failed", "reason": "机械臂等待超时，请重新检查"}
+            command = action.get("command")
+            if command == "recover_round":
+                # Never replay HOME from the interrupted task, even if recovery fails.
+                self._home_due = None
+            elif command in {
+                "grasp_cup",
+                "shake_dice",
+                "settle_dice",
+                "feedback",
+                "reset_home",
+                "ensure_home",
+            }:
+                self._home_due = owner
+            self._busy = True
+        outcome = None
+        try:
+            outcome = dispatch(
+                dict(action, timeout_seconds=remaining), on_event, is_cancelled, on_log
+            )
+            return outcome
+        finally:
+            with self._condition:
+                # Faults require the operator even when the player exits immediately.
+                if isinstance(outcome, dict) and outcome.get("state") == "fault":
+                    self._home_due = None
+                self._busy = False
+                self._condition.notify_all()
+
+    def finish(self, owner, home):
+        with self._condition:
+            self._condition.wait_for(lambda: not self._busy or self._home_due != owner)
+            if self._home_due != owner:
+                return
+            self._busy = True
+        try:
+            home()
+        finally:
+            with self._condition:
+                self._home_due = None
+                self._busy = False
+                self._condition.notify_all()
+
+
+_booth_arm = _BoothArmQueue()
+
+
 def _round_robot_fn(game_id: str):
     """Bridge a round's robot actions onto the shared robot-arm provider.
 
@@ -1041,6 +1168,7 @@ def _round_robot_fn(game_id: str):
     route takes over.
     """
 
+    @_track_work("arm_busy")
     def run_robot(action, on_event, is_cancelled, on_log):
         command = str(action.get("command") or "")
         timeout = action.get("timeout_seconds")
@@ -1054,6 +1182,10 @@ def _round_robot_fn(game_id: str):
         try:
             if command == "prepare_round":
                 return provider.prepare_round(
+                    on_event=on_event, is_cancelled=is_cancelled, timeout_seconds=timeout
+                )
+            if command == "recover_round":
+                return provider.recover_round(
                     on_event=on_event, is_cancelled=is_cancelled, timeout_seconds=timeout
                 )
             if command == "grasp_cup":
@@ -1120,22 +1252,27 @@ def _manifest_uses_robot(manifest: dict) -> bool:
     return False
 
 
-# Robot rounds arm a best-effort post-round home reset.  The generation guard
-# makes a newer round's own ready.reset_home win when rounds overlap.
+# Standalone games keep the generation guard. In the booth, entering the rules
+# page does not home the arm and cannot supersede the previous round's HOME.
 _arm_reset_lock = threading.Lock()
 _arm_reset_generation = 0
 
 
-def _watch_round_arm_reset(round_id: str, game_id: str, generation: int) -> None:
+def _watch_round_arm_reset(
+    round_id: str, game_id: str, generation: int, *, booth_round: GameRound | None = None
+) -> None:
     """Reset the arm home once this robot-using round reaches a terminal status.
 
-    A round that ends mid-gesture (player leaves at the result page) parks the
-    arm off-home; the next round's ready.reset_home covers it in play, but an
-    idle table should not hold a pose either.  Fire-and-forget: failures only
-    log, and the provider's reset_home must not revive a dead runtime.
+    A visitor can leave while the result gesture is still in progress. Finish
+    its pending HOME without replaying a faulted task or reviving a dead runtime.
     """
 
     def watch() -> None:
+        if booth_round is not None:
+            with booth_round.condition:
+                booth_round.condition.wait_for(lambda: booth_round.status != "running")
+            _booth_arm.finish(round_id, home)
+            return
         while True:
             time.sleep(0.5)
             with _arm_reset_lock:
@@ -1148,6 +1285,9 @@ def _watch_round_arm_reset(round_id: str, game_id: str, generation: int) -> None
             if round_.status == "running":
                 continue
             break
+        home()
+
+    def home() -> None:
         try:
             provider_id = _game_provider_id(game_id, "robot_arm", "")
             if not provider_id:
@@ -1167,7 +1307,12 @@ def _watch_round_arm_reset(round_id: str, game_id: str, generation: int) -> None
         except Exception as exc:
             print(f"[robot] post-round ensure_home failed: {exc!r}", flush=True)
 
-    threading.Thread(target=watch, name=f"arm-reset-{round_id[:8]}", daemon=True).start()
+    thread = threading.Thread(target=watch, name=f"arm-reset-{round_id[:8]}", daemon=True)
+    with _handoff_lock:
+        if _draining:
+            return
+        _home_threads.add(thread)
+        thread.start()
 
 
 def _prewarm_robot_provider(game_id: str) -> None:
@@ -1196,6 +1341,10 @@ def _home_arm_on_boot() -> None:
     同步执行：启动完成即代表 HOME 已完成，归位拉起的常驻留活，第一局直接
     复用。CAN 未起/无臂时失败只打日志、不重试，避免服务永久无法启动。
     """
+    # The portal obtained fresh HOME feedback before the handoff. Starting its child
+    # must not dispatch a second motion. Regular round preparation still runs.
+    if os.environ.get("DICE_EXHIBITION_TOKEN"):
+        return
     try:
         # 任一用臂游戏解析出的都是同一个全局槽位；取第一个命中游戏的 id
         # 走 _game_provider_id（它会按游戏覆盖→全局槽的顺序解析）。
@@ -1223,6 +1372,7 @@ def _home_arm_on_boot() -> None:
         print(f"[robot] boot reset_home failed: {exc!r}", flush=True)
 
 
+@_track_work("round_active")
 def create_round(game_id: str, *, shared: bool = False, event_sink=None) -> GameRound:
     manifest = require_game(get_games(), game_id)
     if not isinstance(manifest.get("state_machine"), dict):
@@ -1230,6 +1380,14 @@ def create_round(game_id: str, *, shared: bool = False, event_sink=None) -> Game
     # 管线直接驱动机械臂的游戏靠自身 manifest 显式声明槽位来 opt-in
     # 预热/终局归位，所以 _manifest_uses_robot 必须看合并前的原始 manifest。
     uses_robot = _manifest_uses_robot(manifest)
+    # A visitor may leave the exhibition rules screen without ever starting play.
+    # Keep the existing homing policy for other games and standalone launches.
+    booth_dice = uses_robot and game_id == "dice" and os.environ.get("DICE_EXHIBITION_TOKEN")
+    dispatch = _round_robot_fn(game_id)
+
+    def booth_robot(action, on_event, is_cancelled, on_log):
+        return _booth_arm.run(round_.id, dispatch, action, on_event, is_cancelled, on_log)
+
     # The round snapshots the *effective* manifest: arena defaults underlaid,
     # the global ASR breaker applied.  Engine and ASR bridge read it as-is.
     manifest = with_global_defaults(manifest, get_arena_config())
@@ -1250,7 +1408,7 @@ def create_round(game_id: str, *, shared: bool = False, event_sink=None) -> Game
             game_id=game_id,
             manifest=manifest,
             adjudicate_fn=_round_adjudicate_fn(game_id),
-            robot_fn=_round_robot_fn(game_id),
+            robot_fn=booth_robot if booth_dice else dispatch,
             log=lambda line: print(f"[round:{round_.id[:8]}] {line}", flush=True),
             event_sink=(lambda event: event_sink(round_, event)) if event_sink else None,
         )
@@ -1269,7 +1427,9 @@ def create_round(game_id: str, *, shared: bool = False, event_sink=None) -> Game
         with _arm_reset_lock:
             _arm_reset_generation += 1
             arm_reset_generation = _arm_reset_generation
-        _watch_round_arm_reset(round_.id, game_id, arm_reset_generation)
+        _watch_round_arm_reset(
+            round_.id, game_id, arm_reset_generation, booth_round=round_ if booth_dice else None
+        )
         _prewarm_robot_provider(game_id)
     # A fresh round has no SSE consumer yet: it starts inside the presence
     # grace window.  A browser subscribing clears it; nothing connecting
@@ -1465,6 +1625,7 @@ def _adjudication_job_remainder(path: str) -> str | None:
     return None
 
 
+@_track_work("job_active")
 def create_adjudication_job(game_id: str) -> ComponentJob:
     global active_job_id
     require_game(get_games(), game_id)  # raises GameNotFoundError / GameDisabledError
@@ -1501,7 +1662,16 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def _is_board_local_client(self) -> bool:
-        return _board_local_client(self.client_address[0], self.connection.getsockname()[0])
+        peer = self.client_address[0]
+        # The booth always connects over loopback. Its marker may only
+        # remove local privileges, never grant them to another address.
+        if (
+            os.environ.get("DICE_EXHIBITION_TOKEN")
+            and ip_address(peer).is_loopback
+            and self.headers.get("X-Booth-Remote") == "1"
+        ):
+            return False
+        return _board_local_client(peer, self.connection.getsockname()[0])
 
     def log_message(self, fmt: str, *args: Any) -> None:
         # Keep the board console readable; analysis logs are exposed per job.
@@ -1542,13 +1712,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def stream_session(self, session):
         session.connected()
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache, no-store")
-        self.send_header("Connection", "keep-alive")
-        self.send_header("X-Accel-Buffering", "no")
-        self.end_headers()
         try:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-store")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
             snapshot = session.snapshot()
             self.send_sse_snapshot(snapshot, "snapshot")
             while not session.closed:
@@ -1688,17 +1858,17 @@ class Handler(BaseHTTPRequestHandler):
         session = _get_session() if getattr(round_, "shared", False) else None
         if session is not None:
             session.connected()
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache, no-store")
-        self.send_header("Connection", "keep-alive")
-        self.send_header("X-Accel-Buffering", "no")
-        self.end_headers()
-        snapshot = round_.snapshot()
-        revision = snapshot["revision"]
-        event_sequence = snapshot["event_sequence"]
-        self.send_sse_snapshot(snapshot, "snapshot")
         try:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-store")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            snapshot = round_.snapshot()
+            revision = snapshot["revision"]
+            event_sequence = snapshot["event_sequence"]
+            self.send_sse_snapshot(snapshot, "snapshot")
             while snapshot["status"] == "running":
                 snapshot = round_.wait_for_update(revision, timeout=15.0)
                 if snapshot["revision"] <= revision:
@@ -1719,7 +1889,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self.send_sse_snapshot(delta)
             self.send_sse_snapshot(self.round_stream_delta(snapshot, event_sequence), "complete")
-        except (BrokenPipeError, ConnectionResetError):
+        except OSError:
             pass
         finally:
             # The stream is the browser's presence signal: one consumer left.
@@ -1858,9 +2028,31 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+    def _admit_booth_request(self, path: str) -> bool:
+        """In exhibition mode only the local booth can reach the child server."""
+        token = os.environ.get("DICE_EXHIBITION_TOKEN")
+        if not token and not path.startswith("/api/internal/"):
+            return True
+        if (
+            token
+            and ip_address(self.client_address[0]).is_loopback
+            and hmac.compare_digest(
+                self.headers.get("Authorization", "").encode(), f"Bearer {token}".encode()
+            )
+        ):
+            return True
+        self.close_connection = True
+        self.send_json({"ok": False}, HTTPStatus.NOT_FOUND)
+        return False
+
     def do_GET(self) -> None:  # noqa: N802
         parsed_url = urlsplit(self.path)
         path = parsed_url.path
+        if not self._admit_booth_request(path):
+            return
+        if path == "/api/internal/ready":
+            self.send_json({"ok": not _draining, "service_pid": os.getppid()})
+            return
         if path in ("/api/audio/input", "/api/audio/output"):
             try:
                 self.send_json(input_state() if path.endswith("/input") else output_state())
@@ -1868,7 +2060,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error_json(exc)
             return
         if path == "/api/session":
-            payload = _get_session().snapshot()
+            session = _get_session()
+            if self.headers.get("X-Dice-Round"):
+                session.progress_poll(
+                    self.headers.get("X-Dice-Session"), self.headers.get("X-Dice-Round")
+                )
+            payload = session.snapshot()
             payload["local_client"] = self._is_board_local_client()
             self.send_json(payload)
             return
@@ -2046,13 +2243,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
+        if not self._admit_booth_request(path):
+            return
+        if path == "/api/internal/handoff":
+            self.close_connection = True
+            reason = _begin_handoff()
+            if reason:
+                self.send_json({"ok": False, "reason": reason}, HTTPStatus.CONFLICT)
+            else:
+                self.send_json({"ok": True, "draining": True})
+            return
+        if _draining:
+            self.close_connection = True
+            self.send_error_json(_handoff_error())
+            return
         if path in ("/api/audio/input", "/api/audio/output"):
             if (
                 self.headers.get("Origin") != "http://" + self.headers.get("Host", "")
                 or self.headers.get_content_type() != "application/json"
             ):
                 self.close_connection = True
-                self.send_error_json(DiceArenaError("音频设置请求来源不匹配", "AUDIO_SETTINGS_ORIGIN", 403))
+                self.send_error_json(
+                    DiceArenaError("音频设置请求来源不匹配", "AUDIO_SETTINGS_ORIGIN", 403)
+                )
                 return
             try:
                 update = update_input if path.endswith("/input") else update_output

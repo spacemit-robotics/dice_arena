@@ -119,6 +119,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError, OSError) as exc:
             self.send(400, {"error": str(exc)})
 
+    def start_job(self, body, owner, session):
+        return self.server.service.start(body.get("action"), body, owner, session)
+
     def do_POST(self):
         try:
             host = self.host()
@@ -139,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
             service = self.server.service
             path = urlsplit(self.path).path
             if path == "/api/start":
-                result = service.start(body.get("action"), body, owner, session)
+                result = self.start_job(body, owner, session)
             elif path == "/api/heartbeat":
                 service.heartbeat(owner)
                 result = {"ok": True}

@@ -34,6 +34,7 @@ ACTION_TYPES = {"speech", "adjudicate", "robot"}
 # performs a result gesture selected by the round's winner_role.
 ROBOT_COMMANDS = {
     "prepare_round",
+    "recover_round",
     "grasp_cup",
     "shake_dice",
     "settle_dice",
@@ -165,6 +166,7 @@ def _validate_robot_action(action: Mapping[str, Any], field: str) -> None:
     allowed = {"action", "command"}
     if command in {
         "prepare_round",
+        "recover_round",
         "grasp_cup",
         "shake_dice",
         "settle_dice",

@@ -2,7 +2,7 @@
     "id": "dice",
     "name": "摇骰子",
     "icon": "🎲",
-    "description": "双方各 5 颗 · 比较点数总和",
+    "description": "双方各 3 颗 · 比较点数总和",
     "enabled": true,
     "asr": {
         "phrases": {
@@ -80,7 +80,7 @@
                 "LEFT",
                 "RIGHT"
             ],
-            "expected_count": 5,
+            "expected_count": 3,
             "grouping": "divider_regions"
         },
         "multi_view": {
@@ -117,7 +117,7 @@
                     {
                         "action": "speech",
                         "mode": "tts_local",
-                        "text": "欢迎来到骰王挑战赛！你和机械臂各有五颗骰子，听口令一起摇，点数总和高的一方获胜。按绿键开始，按蓝键重听。"
+                        "text": "欢迎来到骰王挑战赛！你和机械臂各有三颗骰子，听口令一起摇，点数总和高的一方获胜。按绿键开始，按蓝键重听。"
                     }
                 ],
                 "on_intent": {
@@ -129,7 +129,7 @@
                             {
                                 "action": "speech",
                                 "mode": "tts_local",
-                                "text": "欢迎来到骰王挑战赛！你和机械臂各有五颗骰子，听口令一起摇，点数总和高的一方获胜。按绿键开始，按蓝键重听。"
+                                "text": "欢迎来到骰王挑战赛！你和机械臂各有三颗骰子，听口令一起摇，点数总和高的一方获胜。按绿键开始，按蓝键重听。"
                             }
                         ]
                     },
@@ -141,21 +141,40 @@
             "rehome": {
                 "ui": {
                     "view": "rehome",
-                    "title": "机械臂回起点啦",
-                    "copy": "稍等一下，小搭子正在摆好姿势，下一局马上就绪。"
+                    "title": "正在归位",
+                    "copy": "请稍候，确认机械臂回到起点后即可开始下一局。"
                 },
                 "on_enter": [
                     {
                         "action": "robot",
-                        "command": "reset_home"
+                        "command": "ensure_home",
+                        "timeout_seconds": 30
                     }
                 ],
                 "on_event": {
-                    "robot.reset_home.completed": {
+                    "robot.locked": {
+                        "to": "arm_locked"
+                    },
+                    "robot.ensure_home.completed": {
                         "to": "ready"
                     },
-                    "robot.reset_home.failed": {
-                        "to": "ready"
+                    "robot.ensure_home.failed": {
+                        "to": "rehome_failed"
+                    }
+                }
+            },
+            "rehome_failed": {
+                "ui": {
+                    "view": "arm_failed",
+                    "title": "未能确认机械臂归位",
+                    "copy": "请确认工作区无人，按蓝色按钮重试归位，或按红色按钮退出。"
+                },
+                "on_intent": {
+                    "retry": {
+                        "to": "rehome"
+                    },
+                    "back": {
+                        "exit": true
                     }
                 }
             },
@@ -185,7 +204,7 @@
                 "ui": {
                     "view": "game_start",
                     "title": "正在检查机械臂",
-                    "copy": "正在确认 CAN 控制和七轴关节限位。"
+                    "copy": "请握好骰盅，听到口令一起摇。"
                 },
                 "on_enter": [
                     {
@@ -195,6 +214,9 @@
                     }
                 ],
                 "on_event": {
+                    "robot.locked": {
+                        "to": "arm_locked"
+                    },
                     "robot.prepare_round.completed": {
                         "to": "game_start"
                     },
@@ -230,13 +252,61 @@
                     }
                 }
             },
+            "arm_locked": {
+                "ui": {
+                    "view": "arm_failed",
+                    "title": "机械臂动作中断，请确认现场",
+                    "copy": "确认机械臂已停稳、灵巧手已张开且未持杯，骰盅已放好，人员已离开运动范围。"
+                },
+                "on_enter": [
+                    {
+                        "action": "speech",
+                        "mode": "tts_local",
+                        "text": "请工作人员确认机械臂停稳、手已松开、周围无人，再点击网页上的确认按钮重新检查。"
+                    }
+                ],
+                "on_intent": {
+                    "confirm_empty": {
+                        "to": "arm_recovering"
+                    },
+                    "back": {
+                        "exit": true
+                    }
+                }
+            },
+            "arm_recovering": {
+                "ui": {
+                    "view": "game_start",
+                    "title": "正在重新检查机械臂",
+                    "copy": "检查通过后，按绿色按钮开始新一局。"
+                },
+                "on_enter": [
+                    {
+                        "action": "robot",
+                        "command": "recover_round",
+                        "timeout_seconds": 30
+                    }
+                ],
+                "on_event": {
+                    "robot.recover_round.completed": {
+                        "to": "ready"
+                    },
+                    "robot.recover_round.failed": {
+                        "to": "arm_locked"
+                    }
+                },
+                "on_intent": {
+                    "back": {
+                        "exit": true
+                    }
+                }
+            },
             "game_start": {
                 "ui": {
                     "view": "game_start",
-                    "title": "抓稳骰盅，挑战开始！",
-                    "copy": "机械臂准备中，请握好骰盅。"
+                    "title": "机械臂正在拿起骰盅",
+                    "copy": "请握好骰盅，听到口令一起摇。"
                 },
-                "duration": 3.0,
                 "on_enter": [
                     {
                         "action": "robot",
@@ -244,12 +314,15 @@
                         "timeout_seconds": 30
                     }
                 ],
-                "on_expire": {
-                    "to": "shake_countdown"
-                },
                 "on_event": {
+                    "robot.locked": {
+                        "to": "arm_locked"
+                    },
                     "robot.grasp_cup.failed": {
                         "to": "arm_failed"
+                    },
+                    "robot.grasp_cup.completed": {
+                        "to": "shake_countdown"
                     }
                 }
             },
@@ -271,11 +344,6 @@
                 ],
                 "on_expire": {
                     "to": "shaking"
-                },
-                "on_event": {
-                    "robot.grasp_cup.failed": {
-                        "to": "arm_failed"
-                    }
                 }
             },
             "shaking": {
@@ -292,6 +360,9 @@
                     }
                 ],
                 "on_event": {
+                    "robot.locked": {
+                        "to": "arm_locked"
+                    },
                     "robot.shake_dice.completed": {
                         "to": "stop_call"
                     },
@@ -320,6 +391,9 @@
                     }
                 ],
                 "on_event": {
+                    "robot.locked": {
+                        "to": "arm_locked"
+                    },
                     "robot.settle_dice.completed": {
                         "to": "analysis"
                     },
@@ -339,11 +413,6 @@
                         "action": "speech",
                         "mode": "tts_local",
                         "text": "机械臂动作没有完成。可以按蓝色按钮重试，或按红色按钮退出本局；仍然失败时，请工作人员检查机械臂。"
-                    },
-                    {
-                        "action": "robot",
-                        "command": "reset_home",
-                        "timeout_seconds": 30
                     }
                 ],
                 "on_intent": {
@@ -386,11 +455,6 @@
                         "action": "speech",
                         "mode": "tts_local",
                         "text": "本次识别未完成，请整理好骰子后，可选择按蓝色按钮重新识别。"
-                    },
-                    {
-                        "action": "robot",
-                        "command": "reset_home",
-                        "timeout_seconds": 30
                     }
                 ],
                 "on_intent": {
@@ -447,6 +511,11 @@
                     },
                     "back": {
                         "exit": true
+                    }
+                },
+                "on_event": {
+                    "robot.locked": {
+                        "to": "arm_locked"
                     }
                 }
             }

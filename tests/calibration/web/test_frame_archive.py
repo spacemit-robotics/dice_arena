@@ -37,6 +37,19 @@ def devices():
     return arm, camera, detector
 
 
+def test_web_flushes_queued_images_before_visibility_check(monkeypatch):
+    monkeypatch.setattr(calibrate.time, "sleep", lambda _: None)
+    arm, camera, detector = devices()
+    check = Mock()
+    calibrate.capture_sample(arm, camera, detector, frame_check=check, check_discarded=False)
+    assert camera.capture.call_count == 8
+    assert check.call_count == 3
+    assert all(len(c.args) == 2 for c in check.call_args_list)
+    check.reset_mock()
+    calibrate.capture_sample(*devices(), frame_check=check)
+    assert check.call_count == 8  # CLI keeps continuous checks by default.
+
+
 def test_three_observations_and_selected_frame_round_trip(tmp_path, monkeypatch):
     monkeypatch.setattr(calibrate.time, "sleep", lambda _: None)
     archive = FrameArchive(tmp_path / "frames")

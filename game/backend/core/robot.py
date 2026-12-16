@@ -51,6 +51,16 @@ class RobotProvider(Component):
         """Check the arm before starting a round without sending a motion target."""
         return {"status": "completed", "noop": True}
 
+    def recover_round(
+        self,
+        *,
+        on_event: RobotEventFn,
+        is_cancelled: RobotCancelledFn,
+        timeout_seconds: float | None = None,
+    ) -> dict[str, Any]:
+        """Recheck an interrupted task after explicit confirmation of an empty hand."""
+        return {"status": "failed", "reason": "该机械臂不支持网页恢复"}
+
     def grasp_cup(
         self,
         *,

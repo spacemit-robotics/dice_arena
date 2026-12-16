@@ -16,7 +16,7 @@ import sys
 from urllib.parse import quote
 from urllib.request import urlopen
 from spacemit_manipulation.operator_support import Context, argument_parser, run
-from spacemit_dice_arena.service import manage
+from spacemit_dice_arena.service import manage, manage_booth, stop_booth
 
 VIDEO_PORTS = (8554, 8889)  # RTSP from the dice recognition, WebRTC to the browser (mediamtx.yml).
 COMPONENT_ACTIONS = (
@@ -83,12 +83,14 @@ def component(context, args):
 
 def serve(context, args):
     if args.managed and os.getsid(0) != os.getpid():
-        raise RuntimeError("start the detached service with `bash dice_arena_service.sh start`")
+        raise RuntimeError(
+            "start the detached game with `bash scripts/dice_arena_service.sh start --game-only`"
+        )
     game = context.data("dice_arena") / "game"
     application = context.local("cup_application.json")
     if not application.is_file():
         raise FileNotFoundError(
-            f"{application} not found; generate it with `bash cup_shake.sh configure`"
+            f"{application} not found; generate it with `bash scripts/cup_shake.sh configure`"
         )
     if not (game / "vision/yolov8_objdetect/bin/yolov8_camera").is_file():
         raise FileNotFoundError(
@@ -188,14 +190,17 @@ def main():
     commands = parser.add_subparsers(dest="operation", required=True)
     foreground = commands.add_parser("run", help="run the game in the foreground")
     foreground.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
-    background = commands.add_parser("start", help="start the game in the background")
-    stop = commands.add_parser("stop", help="stop the background game")
-    status = commands.add_parser("status", help="show the background game's status and log path")
-    for command in (foreground, background):
+    background = commands.add_parser("start", help="后台启动工作台并显示访问网址")
+    stop = commands.add_parser("stop", help="关闭空闲工作台")
+    status = commands.add_parser("status", help="查看工作台状态和访问网址")
+    portal = commands.add_parser("booth", help="前台运行工作台，统一设备检查、归位、标定和游戏")
+    commands.add_parser("booth-stop", help="关闭当前现场的空闲工作台，接待中请先从网页停止接待")
+    for command in (foreground, background, portal):
         command.add_argument("--host", default="0.0.0.0", help="listen address (default: all)")
         command.add_argument("--port", type=int, default=8080)
     for command in (background, stop, status):
         command.add_argument("--json", action="store_true", help="输出 JSON 状态")
+        command.add_argument("--game-only", action="store_true", help="仅管理独立游戏服务")
     for name in ("health", "events"):
         command = commands.add_parser(name)
         command.add_argument("--url", default="http://127.0.0.1:8080")
@@ -225,7 +230,22 @@ def main():
     args = parser.parse_args()
     context = Context(args)
     if args.operation in ("start", "stop", "status"):
-        return manage(context, args)
+        return manage(context, args) if args.game_only else manage_booth(context, args)
+    if args.operation == "booth-stop":
+        return stop_booth(context)
+    if args.operation == "booth":
+        root = context.data("dice_arena")
+        sys.path.insert(0, str(root))
+        os.environ.update(
+            MANIPULATION_SITE=str(context.site),
+            MANIPULATION_PREFIX=str(context.prefix),
+            PYTHONNOUSERSITE="1",
+            OPENBLAS_NUM_THREADS="1",
+        )
+        os.environ["PYTHONPATH"] = os.pathsep.join([str(root), context.environment()["PYTHONPATH"]])
+        from spacemit_dice_arena import booth
+
+        return booth.run(context, args)
     if args.operation == "run":
         return serve(context, args)
     if args.operation == "component":

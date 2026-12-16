@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from calibration.web import service as module
-from calibration.web.common import CONFIG, check_pin, digest, pin_record, read, write
+from calibration.web.common import CONFIG, check_pin, digest, pin_record, read, resolve, write
 from calibration.web.service import ConflictError, Service
 
 
@@ -18,6 +18,7 @@ def service(tmp_path, monkeypatch):
     cfg = read(CONFIG)
     cfg.update(
         state_file=str(tmp_path / "cli-state.json"),
+        pipeline_config=str(tmp_path / "green_cup.json"),
         result=None,
         plan=None,
         registration=None,
@@ -223,7 +224,7 @@ def test_invalidated_state_never_falls_back_to_bundled_calibration(service):
 
 def test_motion_exit_without_stationary_proof_requires_recovery(service, process, monkeypatch):
     monkeypatch.setattr(service, "source", lambda action: None)
-    service.start("auto", body(), "owner", {})
+    service.start("auto", body(workspace_confirmed=True), "owner", {})
     write(service.active["job"] / "outcome.json", {"status": "completed"})
     process[0].poll.return_value = 0
     service._tick()
@@ -266,19 +267,131 @@ def test_noncritical_preparation_does_not_request_approval(service, process):
     assert not (service.data / "quality-approvals.json").exists()
 
 
-def test_inspection_ready_requires_completed_camera_joints_and_stop_proof(service):
+def test_inspection_from_previous_run_does_not_enable_game(service):
     job = service.data / "jobs" / "20261012_000000_12345678"
     write(job / "record.json", {"action": "inspect", "status": "completed"})
     write(job / "frame.json", {"time": time.time()})
     write(job / "progress.json", {"joints_deg": [0] * 7})
+    write(job / "stop.json", {"confirmed": True})
+    assert not service.snapshot()["inspection_ready"]
+    assert not service.snapshot()["handoff_ready"]
+
+
+def test_same_second_jobs_use_start_time_not_random_suffix(service):
+    for suffix, started in (("ffffffff", 0.1), ("00000000", 0.9)):
+        job = service.data / "jobs" / ("20261012_000000_" + suffix)
+        write(job / "record.json", {"action": "plan", "status": "completed", "started": started})
+    snapshot = service.snapshot()
+    assert snapshot["job"]["started"] == 0.9
+    assert [job["started"] for job in snapshot["jobs"]] == [0.9, 0.1]
+
+
+def test_current_inspection_requires_camera_joints_home_and_stop(service, process, monkeypatch):
+    service.start("inspect", body(), "owner", {})
+    job = service.active["job"]
+    now = time.time()
+    frame = {"time": now, "camera": {"serial": service.config["serial"]}}
+    write(job / "frame.json", frame)
+    write(job / "progress.json", {"joints_deg": [0] * 7, "time": now})
+    write(job / "outcome.json", {"status": "completed"})
+    process[0].poll.return_value = 0
+    service._tick()
     assert not service.snapshot()["inspection_ready"]
     write(job / "stop.json", {"confirmed": True})
     assert service.snapshot()["inspection_ready"]
+    assert not service.snapshot()["handoff_ready"]
+    proof = {
+        "confirmed": True,
+        "observed_at": now,
+        "at_home": True,
+        "home_sha256": digest(resolve(service.config["home"])),
+    }
+    write(job / "home_check.json", proof)
+    assert service.snapshot()["handoff_ready"]
+    assert not service.snapshot()["handoff_reason"]
+    write(job / "frame.json", {**frame, "camera": {"serial": "different"}})
+    assert not service.snapshot()["inspection_ready"]
+    assert not service.snapshot()["handoff_ready"]
+    write(job / "frame.json", frame)
+    for key in ("home_required", "hand_home_required"):
+        write(service.state_path, {key: True})
+        assert not service.snapshot()["handoff_ready"]
+    write(service.state_path, {})
     service.set_recovery(True)
     assert not service.snapshot()["inspection_ready"]
+    assert not service.snapshot()["handoff_ready"]
     service.set_recovery(False)
-    write(job / "record.json", {"action": "inspect", "status": "cancelled"})
+    monkeypatch.setattr(module.time, "time", lambda: now + 301)
     assert not service.snapshot()["inspection_ready"]
+    assert not service.snapshot()["handoff_ready"]
+    monkeypatch.setattr(module.time, "time", lambda: now + 2)
+    assert service.snapshot()["handoff_ready"]
+    service.invalidate_inspection()
+    assert not service.snapshot()["handoff_ready"]
+    assert not service.snapshot()["inspection_ready"]
+    assert read(job / "record.json")["status"] == "completed"
+
+
+def test_result_visible_before_first_apply_and_table_must_match(service, tmp_path):
+    result = failed_result(service)
+    status = service.snapshot()
+    assert status["result"]["sha256"] == digest(result)
+    assert not status["applied"] and not status["table_ready"]
+    table = tmp_path / "table.json"
+    green = {"home_table_scene": str(table), "installation_requires_calibration": False}
+    write(service.config["pipeline_config"], {"calibration": str(result), "green_cup": green})
+    assert service.snapshot()["applied"]
+    assert not service.snapshot()["table_ready"]
+    scene = {"cup_support_base_m": [0, 0, 0.02], "cup_normal_base": [0, 0, 1]}
+    write(table, {"calibration_sha256": "other", "scene": scene})
+    assert not service.snapshot()["table_ready"]
+    write(table, {"calibration_sha256": digest(result), "scene": {}})
+    assert not service.snapshot()["table_ready"]
+    write(table, {"calibration_sha256": digest(result), "scene": scene})
+    assert service.snapshot()["table_ready"]
+    table.write_text("{")
+    status = service.snapshot()
+    assert status["result"] and status["applied"] and not status["table_ready"]
+
+
+def test_reuse_only_bound_plan_with_unchanged_inputs(service):
+    dataset = service.data / "teach"
+    source = dataset / "calibration.json"
+    inputs = [
+        source,
+        dataset / "manifest.json",
+        dataset / "board_window.json",
+        dataset / "teaching_frames.jsonl",
+        dataset / "sample_0000.json",
+    ]
+    for path in inputs:
+        write(path, {"quality_passed": False})
+    plan = service.data / "plan.json"
+    write(
+        plan,
+        {
+            "kind": "handeye_auto_collection",
+            "source_dataset": str(dataset),
+            "calibration": str(source),
+            "source_sha256": {str(p): digest(p) for p in inputs},
+            "margin_px": service.config["margin_px"],
+            "max_step_deg": service.config["max_step_deg"],
+            "visibility_policy": "capture_only",
+            "camera": {"serial": service.config["serial"]},
+            "waypoints": [{"q_rad": [0] * 7}],
+            "targets_rad": [[0] * 7],
+        },
+    )
+    write(
+        service.state_path,
+        {"plan": str(plan), "teaching_dataset": str(dataset), "teaching_calibration": str(source)},
+    )
+    assert service.snapshot()["actions"]["auto"]["ready"]
+    service.config["margin_px"] += 1
+    assert not service.snapshot()["actions"]["auto"]["ready"]
+    service.config["margin_px"] -= 1
+    write(dataset / "board_window.json", {"changed": True})
+    assert not service.snapshot()["actions"]["auto"]["ready"]
 
 
 def test_live_connection_requires_fresh_camera_and_joint_feedback(service, process):
@@ -304,13 +417,20 @@ def test_live_connection_requires_fresh_camera_and_joint_feedback(service, proce
     assert not service.snapshot()["inspection_connected"]
 
 
-def test_home_starts_without_motion_opt_in_and_pending_home_blocks_registration(service, process):
+@pytest.mark.parametrize("action", ["home", "auto", "restore"])
+def test_motion_needs_explicit_workspace_confirmation(service, process, action):
+    with pytest.raises(ValueError, match="未持杯"):
+        service.start(action, body(), "owner", {})
+    process[1].assert_not_called()
+
+
+def test_confirmed_home_and_pending_home_blocks_registration(service, process):
     write(service.state_path, {"home_required": True})
     for action in ("register", "apply", "table"):
         with pytest.raises(ConflictError, match="HOME"):
             service.start(action, body(), "owner", {})
     process[1].assert_not_called()
-    service.start("home", body(), "owner", {})
+    service.start("home", body(workspace_confirmed=True), "owner", {})
     assert service.active["record"]["action"] == "home"
     assert service.active["device"] is not None
 
