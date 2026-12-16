@@ -21,12 +21,12 @@ cd application/native/dice_arena
 依次执行以下命令，并按提示遮挡或露出对应的标定板：
 
 ```bash
-bash calibrate.sh first
-bash calibrate.sh window
-bash calibrate.sh plan
-bash calibrate.sh auto
-bash calibrate.sh register
-bash calibrate.sh apply
+bash scripts/calibrate.sh first
+bash scripts/calibrate.sh window
+bash scripts/calibrate.sh plan
+bash scripts/calibrate.sh auto
+bash scripts/calibrate.sh register
+bash scripts/calibrate.sh apply
 ```
 
 | 命令 | 作用 |
@@ -43,14 +43,14 @@ bash calibrate.sh apply
 
 - 各步骤加 `--dry-run` 时只显示将执行的操作，不访问设备。
 - 结果保存在 `SITE/calibration/`，现场算法配置为 `SITE/green_cup.json`。
-- 标定网页也可以在后台运行：`bash calibration_web_service.sh start` 启动，`status` 查询状态，`stop` 停止。
+- 标定网页也可以在后台运行：`bash scripts/calibration_web_service.sh start` 启动，`status` 查询状态，`stop` 停止。
 
 ## 2. 更新桌面
 
 相机、基座或外参变化后，重新采集并登记桌面：
 
 ```bash
-bash calibrate.sh table
+bash scripts/calibrate.sh table
 ```
 
 - 保持相机、基座和桌面固定；桌布颜色、工作区和杯体尺寸须与 `SITE/green_cup.json` 一致。
@@ -65,10 +65,10 @@ bash calibrate.sh table
 以下命令会驱动真机。机械臂须未持物并位于 HOME，杯子位于视觉工作区，操作人员能观察完整动作：
 
 ```bash
-bash cup_shake.sh cycle
+bash scripts/cup_shake.sh cycle
 ```
 
-终端显示抓杯、摇骰子、放杯及返回 HOME 的进度。详细诊断保存在 `SITE/dice_arena/cup_shake.log`。需要直接读取原始事件时，执行 `bash cup_shake.sh cycle --json`。
+终端显示抓杯、摇骰子、放杯及返回 HOME 的进度。详细诊断保存在 `SITE/dice_arena/cup_shake.log`。需要直接读取原始事件时，执行 `bash scripts/cup_shake.sh cycle --json`。
 
 - 确认实际持杯后输入 `CONFIRM` 才抬杯；输入其他内容则停止任务。
 - 人工确认不能替代力觉或触觉检测。
@@ -79,14 +79,14 @@ bash cup_shake.sh cycle
 仅在未持物且路径无障碍时执行；该命令同时张开手部：
 
 ```bash
-bash cup_shake.sh home
+bash scripts/cup_shake.sh home
 ```
 
 可能持杯或故障锁定时拒绝执行。故障锁定记录在 `SITE/runtime/task_state.json`，程序重启后仍然有效。
 现场操作人员检查并处理机械臂、灵巧手和杯子后，清除记录：
 
 ```bash
-bash cup_shake.sh reset
+bash scripts/cup_shake.sh reset
 ```
 
-该命令不连接设备、不运动，只删除记录；之后重新执行 `bash cup_shake.sh cycle` 或 `bash dice_arena_service.sh run`。
+该命令不连接设备、不运动，只删除记录；之后重新执行 `bash scripts/cup_shake.sh cycle` 或 `bash scripts/dice_arena_service.sh run`。

@@ -84,7 +84,7 @@
     <rect class="box" x="16" y="48" width="180" height="128" rx="8" fill="#ffffff" stroke="#3f8f5f" stroke-width="1.4"/>
     <text x="106" y="74.5" font-size="14" font-weight="600" fill="#1f2937" text-anchor="middle">手眼标定</text>
     <text x="106" y="92.8" font-size="12" font-weight="400" fill="#4b5563" text-anchor="middle">标定网页 :8091</text>
-    <text x="106" y="109.3" font-size="12" font-weight="400" fill="#4b5563" text-anchor="middle">或 calibrate.sh 命令行</text>
+    <text x="106" y="109.3" font-size="12" font-weight="400" fill="#4b5563" text-anchor="middle">scripts/calibrate.sh</text>
     <text x="106" y="125.8" font-size="12" font-weight="400" fill="#4b5563" text-anchor="middle">经 manipulation 驱动机械臂</text>
     <text x="106" y="142.3" font-size="12" font-weight="400" fill="#4b5563" text-anchor="middle">RealSense 采样 · 求解外参</text>
     <text x="106" y="158.8" font-size="12" font-weight="400" fill="#4b5563" text-anchor="middle">登记参考板与桌面</text>

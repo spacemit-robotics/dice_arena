@@ -4,7 +4,7 @@
 
 ## 1. 应用配置
 
-`SITE/cup_application.json` 由 `bash cup_shake.sh configure` 生成，`CupApplication` 读取。未知字段一律拒绝。
+`SITE/cup_application.json` 由 `bash scripts/cup_shake.sh configure` 生成，`CupApplication` 读取。未知字段一律拒绝。
 
 | 字段 | 默认 / 含义 |
 | --- | --- |
@@ -47,6 +47,8 @@
 
 | 命令 | 行为 |
 | --- | --- |
+| `prepare_round` | 绿键开局后检查机械臂反馈，按需切回 CAN 位置控制并读取七轴关节限位。通过后才允许本局运动 |
+| `recover_round` | 游戏网页收到空手确认后重新连接并检查设备，通过后清除中断记录。此操作不授权运动，仍需按绿键重新执行 `prepare_round` |
 | `grasp_cup` | 识别、抓取并抬起杯子；开始时不在 HOME，则先执行 `reset_home` |
 | `shake_dice` | 摇动已抬起的杯子 |
 | `settle_dice` | 放下杯子、张开手部并返回 HOME |
@@ -57,29 +59,30 @@
 
 - **执行条件**：`reset_home`、`ensure_home`、`grasp_cup` 只在空闲任务状态下执行；可能持杯或故障锁定时拒绝，须人工处理。
 - **失败与锁定**：
-  - 动作发出前失败（如未识别到杯子、命令被拒绝或开始前取消）不改变任务状态，可以直接重试；
+  - 未识别到杯子等尚未发出动作、设备也未锁定的错误，可按网页提示重试。
+  - 若设备在切换 CAN 时报告故障锁定，即使还未抓杯，也要先由现场人员检查。
   - 动作发出后失败，任务进入故障锁定，并把任务状态记录到 `state_file`；
-  - 程序重启后仍拒绝运动，直到现场操作人员检查机械臂、灵巧手和杯子，并执行 `bash cup_shake.sh reset` 清除记录。
+  - 任务记录会跨进程保留。现场人员确认停稳、空手且工作区无人后，可在游戏网页点击 **确认空手并重试**，或从展会工作台首页按提示确认并重新检查。游戏内检查通过后回到待命页，按绿色按钮再开始。单次抓杯脚本仍使用 `bash scripts/cup_shake.sh reset` 清除记录。
 - **人工持物确认**：`grip_confirmation: operator` 时，真机抬杯前要求持物确认，确认内容包含本次 token、操作人员和时间戳。`physical_grip_verified` 始终为 `false`。
 - 玩家输、玩家赢、平局时分别执行 `gesture:win`、`gesture:lose`、`gesture:draw`，对应 `configs/actions/gestures/result_feedback.json` 中的 `thumbs-down`、`thumbs-up`、`tie`。
   机械臂以配方速度沿五次曲线移到手势姿态，从第一条机械臂指令起按配方发出手指动作；完成后保持该姿态，由随后的 `ensure_home` 返回 HOME。
 
 ## 4. 操作命令
 
-在应用目录执行 `bash cup_shake.sh <操作>`。现场目录默认为 `~/.local/share/spacemit-manipulation/site/`，算法与模型随应用安装在 `share/dice_arena/algorithms/`。
+在应用目录执行 `bash scripts/cup_shake.sh <操作>`。现场目录默认为 `~/.local/share/spacemit-manipulation/site/`，算法与模型随应用安装在 `share/dice_arena/algorithms/`。
 
 | 命令 | 行为 |
 | --- | --- |
-| `bash cup_shake.sh configure` | 离线生成 `cup_application.json`；算法配置使用 `SITE/green_cup.json`（由 `calibrate.sh apply` 创建） |
-| `bash cup_shake.sh inspect` | 连接并读取设备，不运动 |
-| `bash cup_shake.sh home` | 机械臂以 100% 速度沿五次曲线返回 HOME，同时张开手部；先做桌面碰撞检查，不启动相机 |
-| `bash cup_shake.sh cycle` | 执行一次抓杯、摇杯和放杯；`operator` 确认模式下，手部闭合后输入 `CONFIRM`，`--operator NAME` 记录确认人（默认为当前登录用户） |
-| `bash cup_shake.sh reset` | 现场处理完毕后清除 `state_file` 中的任务状态记录；不连接设备、不运动 |
-| `bash cup_shake.sh mock` | 用 Mock 设备执行一次抓杯、摇杯和放杯，不连接硬件 |
+| `bash scripts/cup_shake.sh configure` | 离线生成 `cup_application.json`；算法配置使用 `SITE/green_cup.json`（由 `scripts/calibrate.sh apply` 创建） |
+| `bash scripts/cup_shake.sh inspect` | 连接并读取设备，不运动 |
+| `bash scripts/cup_shake.sh home` | 机械臂以 100% 速度沿五次曲线返回 HOME，同时张开手部；先做桌面碰撞检查，不启动相机 |
+| `bash scripts/cup_shake.sh cycle` | 执行一次抓杯、摇杯和放杯；`operator` 确认模式下，手部闭合后输入 `CONFIRM`，`--operator NAME` 记录确认人（默认为当前登录用户） |
+| `bash scripts/cup_shake.sh reset` | 现场处理完毕后清除 `state_file` 中的任务状态记录；不连接设备、不运动 |
+| `bash scripts/cup_shake.sh mock` | 用 Mock 设备执行一次抓杯、摇杯和放杯，不连接硬件 |
 
 - `--site` 和 `--source` 写在子命令之前。
 - `configure` 不覆盖已有文件；安装不覆盖 `SITE` 中的配置和标定数据。
-- 手眼标定与桌面登记使用 `calibrate.sh`，见 [标定与抓杯操作](grasp.md)。
+- 手眼标定与桌面登记使用 `scripts/calibrate.sh`，见 [标定与抓杯操作](grasp.md)。
 
 ## 5. 相关文档
 
