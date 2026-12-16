@@ -34,10 +34,9 @@ class CandidateQualityTests(unittest.TestCase):
         # Fixed optimizer endpoints isolate qualification/selection from search
         # convergence. Rasterized two-circle integration tests cover the search.
         with patch(
-                "vision.geometry.circle_rim.least_squares",
-                side_effect=lambda fun, start, **kw: SimpleNamespace(x=np.asarray(start)),
-            ), \
-            patch("vision.geometry.circle_rim.map_coordinates", side_effect=sampled_errors):
+            "vision.geometry.circle_rim.least_squares",
+            side_effect=lambda fun, start, **kw: SimpleNamespace(x=np.asarray(start)),
+        ), patch("vision.geometry.circle_rim.map_coordinates", side_effect=sampled_errors):
             return fit_circle(
                 views,
                 np.array([0.0, 0.0, 0.665]),
